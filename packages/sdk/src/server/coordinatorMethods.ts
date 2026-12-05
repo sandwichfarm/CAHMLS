@@ -1,6 +1,6 @@
 import { McpServer } from "@contextvm/mcp-sdk/server/mcp";
 import type { OpenStreamWriter } from "@contextvm/sdk/transport";
-import { verifyEvent, type NostrEvent } from "nostr-tools";
+import { nip19, verifyEvent, type NostrEvent } from "nostr-tools";
 import type { z } from "zod";
 import {
   isDefaultCredential,
@@ -10,7 +10,11 @@ import {
 } from "ts-mls";
 
 import { isLastResortKeyPackage } from "../mls/lastResortKeyPackage.js";
-import type { GroupMessageRecord } from "../coordinator/types.js";
+import type {
+  GroupMessageRecord,
+  JoinRequestRecord,
+  WelcomeQueueRecord,
+} from "../coordinator/types.js";
 import {
   Coordinator,
   type ActiveSubscriptionMetrics,
@@ -202,6 +206,60 @@ function mapAvailableKeyPackage(record: {
   };
 }
 
+/** Normalize `search` identities to the lowercase hex form storage indexes. */
+function normalizeSearchPubkeys(
+  search: readonly string[] | undefined,
+): string[] | undefined {
+  if (search === undefined) {
+    return undefined;
+  }
+
+  return [
+    ...new Set(
+      search.map((value) => {
+        const normalized = value.trim().toLowerCase();
+        if (/^[0-9a-f]{64}$/.test(normalized)) {
+          return normalized;
+        }
+
+        try {
+          const decoded = nip19.decode(normalized);
+          if (decoded.type === "npub" && typeof decoded.data === "string") {
+            return decoded.data.toLowerCase();
+          }
+        } catch {
+          // Use one safe error for malformed bech32 and the wrong NIP-19 type.
+        }
+
+        throw new Error(
+          "Invalid pubkey reference: expected a 64-char hex pubkey or an npub",
+        );
+      }),
+    ),
+  ];
+}
+
+function mapPendingWelcome(record: WelcomeQueueRecord) {
+  return {
+    kp_ref: record.keyPackageReference,
+    welcome_64: encodeWelcomeBase64(record.welcome),
+    at: record.createdAt,
+    ...(record.joinAfterCursor === undefined
+      ? {}
+      : { after: record.joinAfterCursor }),
+  };
+}
+
+function mapPendingJoinRequest(record: JoinRequestRecord) {
+  return {
+    gid: record.groupId,
+    pk: record.requesterStablePubkey,
+    kp_ref: record.keyPackageRef,
+    at: record.createdAt,
+    invite_token: record.inviteToken,
+  };
+}
+
 function getOpenStreamWriter(extra: ToolExtra): OpenStreamWriter {
   const stream = (extra._meta as { stream?: OpenStreamWriter } | undefined)
     ?.stream;
@@ -227,6 +285,102 @@ function mapGroupMessage(
     msg_64: encodeBase64(record.opaqueMessage),
     at: record.createdAt,
   };
+}
+
+const COORDINATOR_PAGE_MAX_BYTES = 256 * 1024;
+const textEncoder = new TextEncoder();
+
+function jsonBytes(value: unknown): number {
+  return textEncoder.encode(JSON.stringify(value)).byteLength + 1;
+}
+
+function createPageCollector<R>(limit: number) {
+  const items: R[] = [];
+  let bytes = 0;
+
+  return {
+    get items() {
+      return items;
+    },
+    collect<T>(records: Iterable<T>, map: (record: T) => R) {
+      let last: T | undefined;
+      let hasMore = false;
+      for (const record of records) {
+        if (items.length >= limit) {
+          hasMore = true;
+          break;
+        }
+        const item = map(record);
+        const size = jsonBytes(item);
+        if (items.length > 0 && bytes + size > COORDINATOR_PAGE_MAX_BYTES) {
+          hasMore = true;
+          break;
+        }
+        items.push(item);
+        bytes += size;
+        last = record;
+      }
+      return { last, hasMore };
+    },
+  };
+}
+
+function* filterRecords<T>(
+  records: Iterable<T>,
+  predicate: (record: T) => boolean,
+): Iterable<T> {
+  for (const record of records) {
+    if (predicate(record)) {
+      yield record;
+    }
+  }
+}
+
+interface StoragePageCursor {
+  afterSequence: number;
+  beforeSequence: number;
+}
+
+function decodeStorageCursor(
+  cursor: string | undefined,
+  initialBeforeSequence?: number,
+): StoragePageCursor {
+  if (cursor === undefined) {
+    if (initialBeforeSequence === undefined) {
+      throw new Error("Missing pagination snapshot");
+    }
+    return { afterSequence: 0, beforeSequence: initialBeforeSequence };
+  }
+
+  const parts = cursor.split(":");
+  const afterSequence = Number(parts[0]);
+  const beforeSequence = Number(parts[1]);
+  if (
+    parts.length !== 2 ||
+    !Number.isSafeInteger(afterSequence) ||
+    !Number.isSafeInteger(beforeSequence) ||
+    afterSequence < 0 ||
+    beforeSequence <= 0 ||
+    String(afterSequence) !== parts[0] ||
+    String(beforeSequence) !== parts[1]
+  ) {
+    throw new Error("Invalid pagination cursor");
+  }
+  return { afterSequence, beforeSequence };
+}
+
+function encodeStorageCursor(afterSequence: number, beforeSequence: number): string {
+  return `${afterSequence}:${beforeSequence}`;
+}
+
+function encodeStorageRecordCursor(
+  record: { sequence?: number },
+  beforeSequence: number,
+): string {
+  if (record.sequence === undefined) {
+    throw new Error("Storage record is missing its pagination sequence");
+  }
+  return encodeStorageCursor(record.sequence, beforeSequence);
 }
 
 async function writeGroupMessage(
@@ -470,16 +624,60 @@ export class CoordinatorAdapter {
   }
 
   listAvailableKeyPackages(
-    _input: z.infer<typeof listAvailableKeyPackagesInputSchema>,
+    input: z.infer<typeof listAvailableKeyPackagesInputSchema>,
   ): { content: never[]; structuredContent: ListAvailableKeyPackagesOutput } {
     // no extra available here; enforced in registration wrapper
-    void _input;
-    const records = this.coordinator.listAllKeyPackages();
+    const search = normalizeSearchPubkeys(input.search);
+
+    if (input.limit === undefined) {
+      const records = this.coordinator.listAllKeyPackages();
+      return {
+        content: [],
+        structuredContent: {
+          keyPackages: records
+            .filter((record) => search === undefined || search.includes(record.stablePubkey))
+            .map(mapAvailableKeyPackage),
+        },
+      };
+    }
+
+    const page = createPageCollector<ReturnType<typeof mapAvailableKeyPackage>>(
+      input.limit,
+    );
+    const cursor = decodeStorageCursor(
+      input.cursor,
+      input.cursor === undefined
+        ? this.coordinator.getLastKeyPackageSequence() + 1
+        : undefined,
+    );
+    const result = page.collect(
+      filterRecords(
+        this.coordinator.iterateAllKeyPackages(
+          cursor.afterSequence,
+          cursor.beforeSequence,
+        ),
+        (record) =>
+          search === undefined || search.includes(record.stablePubkey),
+      ),
+      mapAvailableKeyPackage,
+    );
 
     return {
       content: [],
       structuredContent: {
-        keyPackages: records.map(mapAvailableKeyPackage),
+        keyPackages: page.items,
+        ...(result.hasMore && result.last
+          ? {
+              next: {
+                ...(search ? { search } : {}),
+                cursor: encodeStorageRecordCursor(
+                  result.last,
+                  cursor.beforeSequence,
+                ),
+                limit: input.limit,
+              },
+            }
+          : {}),
       },
     };
   }
@@ -522,22 +720,53 @@ export class CoordinatorAdapter {
     extra: ToolExtra,
   ): { content: never[]; structuredContent: FetchPendingWelcomesOutput } {
     const clientPubkey = requireClientPubkey(extra);
-    const records = this.coordinator.fetchPendingWelcomes(
-      clientPubkey,
-      input.consumed?.map((entry) => ({
-        keyPackageReference: entry.kp_ref,
-        createdAt: entry.at,
-      })),
+    const consumed = input.consumed?.map((entry) => ({
+      keyPackageReference: entry.kp_ref,
+      createdAt: entry.at,
+    }));
+
+    if (input.limit === undefined) {
+      const records = this.coordinator.fetchPendingWelcomes(clientPubkey, consumed);
+      return {
+        content: [],
+        structuredContent: { welcomes: records.map(mapPendingWelcome) },
+      };
+    }
+
+    this.coordinator.consumePendingWelcomes(clientPubkey, consumed ?? []);
+    const page = createPageCollector<ReturnType<typeof mapPendingWelcome>>(
+      input.limit,
     );
+    const cursor = decodeStorageCursor(
+      input.cursor,
+      input.cursor === undefined
+        ? this.coordinator.getLastWelcomeSequence(clientPubkey) + 1
+        : undefined,
+    );
+    const result = page.collect(
+      this.coordinator.iteratePendingWelcomes(
+        clientPubkey,
+        cursor.afterSequence,
+        cursor.beforeSequence,
+      ),
+      mapPendingWelcome,
+    );
+    this.recordOperation("fetchPendingWelcomes");
     return {
       content: [],
       structuredContent: {
-        welcomes: records.map((record) => ({
-          kp_ref: record.keyPackageReference,
-          welcome_64: encodeWelcomeBase64(record.welcome),
-          at: record.createdAt,
-          ...(record.joinAfterCursor ? { after: record.joinAfterCursor } : {}),
-        })),
+        welcomes: page.items,
+        ...(result.hasMore && result.last
+          ? {
+              next: {
+                cursor: encodeStorageRecordCursor(
+                  result.last,
+                  cursor.beforeSequence,
+                ),
+                limit: input.limit,
+              },
+            }
+          : {}),
       },
     };
   }
@@ -626,40 +855,97 @@ export class CoordinatorAdapter {
 
   fetchManyPendingJoinRequests(
     input: z.infer<typeof fetchManyPendingJoinRequestsInputSchema>,
-  ): {
-    content: never[];
-    structuredContent: {
-      requests: {
-        gid: string;
-        pk: string;
-        kp_ref: string;
-        at: number;
-        invite_token: string | undefined;
-      }[];
-    };
-  } {
+  ) {
     // no extra available here; enforced in registration wrapper
-    const records = this.coordinator.fetchManyPendingJoinRequests({
-      groups: input.groups.map((group) => ({ groupId: group.gid })),
-      consumed: input.consumed?.map((entry) => ({
-        groupId: entry.gid,
-        requesterStablePubkey: entry.pk,
-        createdAt: entry.at,
-      })),
-    });
+    const requestedGroups = new Set(input.groups.map((group) => group.gid));
+    if (input.consumed?.some((item) => !requestedGroups.has(item.gid))) {
+      throw new Error("Consumed join request belongs to an unrequested group");
+    }
+    const consumed = input.consumed?.map((entry) => ({
+      groupId: entry.gid,
+      requesterStablePubkey: entry.pk,
+      createdAt: entry.at,
+    }));
+
+    if (input.limit === undefined) {
+      const records = this.coordinator.fetchManyPendingJoinRequests({
+        groups: input.groups.map((group) => ({ groupId: group.gid })),
+        consumed,
+      });
+
+      this.recordOperation("fetchManyPendingJoinRequests");
+      return {
+        content: [],
+        structuredContent: { requests: records.map(mapPendingJoinRequest) },
+      };
+    }
+
+    for (const group of input.groups) {
+      this.coordinator.consumePendingJoinRequests(
+        group.gid,
+        consumed
+          ?.filter((item) => item.groupId === group.gid)
+          .map((item) => ({
+            requesterStablePubkey: item.requesterStablePubkey,
+            createdAt: item.createdAt,
+          })) ?? [],
+      );
+    }
+
+    const page = createPageCollector<ReturnType<typeof mapPendingJoinRequest>>(
+      input.limit,
+    );
+    const nextGroups: z.infer<
+      typeof fetchManyPendingJoinRequestsInputSchema
+    >["groups"] = [];
+    let stopped = false;
+    const groups = input.groups.map((group) => ({
+      gid: group.gid,
+      ...decodeStorageCursor(
+        group.cursor,
+        group.cursor === undefined
+          ? this.coordinator.getLastJoinRequestSequence(group.gid) + 1
+          : undefined,
+      ),
+    }));
+
+    for (const group of groups) {
+      if (stopped || page.items.length >= input.limit) {
+        stopped = true;
+        nextGroups.push({
+          gid: group.gid,
+          cursor: encodeStorageCursor(group.afterSequence, group.beforeSequence),
+        });
+        continue;
+      }
+      const result = page.collect(
+        this.coordinator.iteratePendingJoinRequests(
+          group.gid,
+          group.afterSequence,
+          group.beforeSequence,
+        ),
+        mapPendingJoinRequest,
+      );
+      if (result.hasMore) {
+        stopped = true;
+        nextGroups.push({
+          gid: group.gid,
+          cursor: result.last
+            ? encodeStorageRecordCursor(result.last, group.beforeSequence)
+            : encodeStorageCursor(group.afterSequence, group.beforeSequence),
+        });
+      }
+    }
 
     this.recordOperation("fetchManyPendingJoinRequests");
 
     return {
       content: [],
       structuredContent: {
-        requests: records.map((record) => ({
-          gid: record.groupId,
-          pk: record.requesterStablePubkey,
-          kp_ref: record.keyPackageRef,
-          at: record.createdAt,
-          invite_token: record.inviteToken,
-        })),
+        requests: page.items,
+        ...(nextGroups.length > 0
+          ? { next: { groups: nextGroups, limit: input.limit } }
+          : {}),
       },
     };
   }
@@ -727,20 +1013,67 @@ export class CoordinatorAdapter {
   fetchManyGroupMessages(
     input: z.infer<typeof fetchManyGroupMessagesInputSchema>,
   ): { content: never[]; structuredContent: FetchManyGroupMessagesOutput } {
-    const records = this.coordinator.fetchManyGroupMessages({
-      groups: input.groups.map((group) => ({
-        groupId: group.gid,
-        afterCursor: group.after,
-        sinceEpoch: parseSinceEpoch(group.since_epoch),
-      })),
-    });
+    if (input.limit === undefined) {
+      const records = this.coordinator.fetchManyGroupMessages({
+        groups: input.groups.map((group) => ({
+          groupId: group.gid,
+          afterCursor: group.after,
+          sinceEpoch: parseSinceEpoch(group.since_epoch),
+        })),
+      });
+
+      this.recordOperation("fetchManyGroupMessages");
+      return {
+        content: [],
+        structuredContent: { messages: records.map(mapGroupMessage) },
+      };
+    }
+
+    const page = createPageCollector<ReturnType<typeof mapGroupMessage>>(
+      input.limit,
+    );
+    const nextGroups: z.infer<typeof fetchManyGroupMessagesInputSchema>["groups"] = [];
+    let stopped = false;
+    const groups = input.groups.map((group) => ({
+      ...group,
+      before:
+        group.before ??
+        (this.coordinator.getGroupRouting(group.gid)?.lastMessageCursor ?? 0) +
+          1,
+    }));
+
+    for (const group of groups) {
+      if (stopped || page.items.length >= input.limit) {
+        stopped = true;
+        nextGroups.push(group);
+        continue;
+      }
+      const result = page.collect(
+        this.coordinator.iterateGroupMessages({
+          groupId: group.gid,
+          afterCursor: group.after,
+          beforeCursor: group.before,
+          sinceEpoch: parseSinceEpoch(group.since_epoch),
+        }),
+        mapGroupMessage,
+      );
+      if (result.hasMore) {
+        stopped = true;
+        nextGroups.push(
+          result.last ? { ...group, after: result.last.cursor } : group,
+        );
+      }
+    }
 
     this.recordOperation("fetchManyGroupMessages");
 
     return {
       content: [],
       structuredContent: {
-        messages: records.map(mapGroupMessage),
+        messages: page.items,
+        ...(nextGroups.length > 0
+          ? { next: { groups: nextGroups, limit: input.limit } }
+          : {}),
       },
     };
   }

@@ -747,6 +747,63 @@ describe("group message tools", () => {
     ]);
     expect(contracts.fetchManyGroupMessagesOutputSchema.safeParse(fetched).success).toBe(true);
   });
+
+  test("msg_fetch_many keeps the legacy complete response when limit is omitted", () => {
+    const { adapter } = harness();
+    adapter.postGroupMessage({ gid: "a", msg_64: opaqueMessage(1) }, extra);
+    adapter.postGroupMessage({ gid: "b", msg_64: opaqueMessage(2) }, extra);
+
+    const fetched = adapter.fetchManyGroupMessages({
+      groups: [{ gid: "a" }, { gid: "b" }],
+    }).structuredContent;
+
+    expect(fetched.messages.map((message) => message.gid)).toEqual(["a", "b"]);
+    expect(fetched).not.toHaveProperty("next");
+  });
+
+  test("msg_fetch_many bounds records globally and continues every unfinished group", () => {
+    const { adapter } = harness();
+    adapter.postGroupMessage({ gid: "a", msg_64: opaqueMessage(1) }, extra);
+    adapter.postGroupMessage({ gid: "a", msg_64: opaqueMessage(2) }, extra);
+    adapter.postGroupMessage({ gid: "b", msg_64: opaqueMessage(3) }, extra);
+
+    const first = adapter.fetchManyGroupMessages({
+      groups: [{ gid: "a" }, { gid: "b" }],
+      limit: 1,
+    }).structuredContent;
+    expect(first.messages.map(({ gid, cursor }) => [gid, cursor])).toEqual([["a", 1]]);
+    expect(first.next).toEqual({
+      groups: [
+        { gid: "a", after: 1, before: 3 },
+        { gid: "b", before: 2 },
+      ],
+      limit: 1,
+    });
+
+    const second = adapter.fetchManyGroupMessages(first.next!).structuredContent;
+    expect(second.messages.map(({ gid, cursor }) => [gid, cursor])).toEqual([["a", 2]]);
+    expect(second.next).toEqual({ groups: [{ gid: "b", before: 2 }], limit: 1 });
+
+    const final = adapter.fetchManyGroupMessages(second.next!).structuredContent;
+    expect(final.messages.map(({ gid, cursor }) => [gid, cursor])).toEqual([["b", 1]]);
+    expect(final).not.toHaveProperty("next");
+  });
+
+  test("msg_fetch_many advances an oversized record alone", () => {
+    const { adapter } = harness();
+    const oversized = encodeBase64(new Uint8Array(256 * 1024));
+    adapter.postGroupMessage({ gid: "a", msg_64: oversized }, extra);
+    adapter.postGroupMessage({ gid: "a", msg_64: opaqueMessage(2) }, extra);
+
+    const first = adapter.fetchManyGroupMessages({ groups: [{ gid: "a" }], limit: 2 }).structuredContent;
+    expect(first.messages).toHaveLength(1);
+    expect(first.messages[0]?.msg_64).toBe(oversized);
+    expect(first.next).toEqual({ groups: [{ gid: "a", after: 1, before: 3 }], limit: 2 });
+
+    const final = adapter.fetchManyGroupMessages(first.next!).structuredContent;
+    expect(final.messages.map((message) => message.msg_64)).toEqual([opaqueMessage(2)]);
+    expect(final).not.toHaveProperty("next");
+  });
 });
 
 describe("msg_sub", () => {

@@ -37,12 +37,34 @@ export const COORDINATOR_METHODS = {
 
 export const emptyInputSchema: z.ZodObject<Record<never, never>, z.core.$strip> = z.object({});
 
+/** Limits shared with the current Cordn coordinator wire contract. */
+export const MAX_COORDINATOR_PAGE_LIMIT = 500;
+export const MAX_COORDINATOR_GROUPS_PER_REQUEST = 500;
+export const MAX_COORDINATOR_ACKS_PER_REQUEST = 500;
+export const MAX_COORDINATOR_REMOVAL_REFS_PER_REQUEST = 500;
+export const MAX_COORDINATOR_MLS_PAYLOAD_BYTES = 1024 * 1024;
+export const MAX_COORDINATOR_KEY_PACKAGE_BYTES = 64 * 1024;
+export const MAX_COORDINATOR_IDENTIFIER_CHARS = 256;
+export const MAX_COORDINATOR_SEARCH_PUBKEYS_PER_REQUEST = 500;
+
+const pageLimitSchema = z.number().int().positive().max(MAX_COORDINATOR_PAGE_LIMIT);
+const identifierSchema = z.string().min(1).max(MAX_COORDINATOR_IDENTIFIER_CHARS);
+const searchPubkeysSchema = z
+  .array(identifierSchema)
+  .min(1)
+  .max(MAX_COORDINATOR_SEARCH_PUBKEYS_PER_REQUEST);
+const cursorSchema = z.string().min(1).max(64);
+const maxBase64Chars = (bytes: number) => Math.ceil(bytes / 3) * 4;
+const boundedBase64Schema = (bytes: number) => z.string().min(1).max(maxBase64Chars(bytes));
+const hasUniqueGroups = (groups: readonly { gid: string }[]) =>
+  new Set(groups.map((group) => group.gid)).size === groups.length;
+
 export const publishKeyPackageInputSchema: z.ZodObject<{
   kp_ref: z.ZodString;
   kp_64: z.ZodString;
 }, z.core.$strip> = z.object({
-  kp_ref: z.string().min(1),
-  kp_64: z.string().min(1),
+  kp_ref: identifierSchema,
+  kp_64: boundedBase64Schema(MAX_COORDINATOR_KEY_PACKAGE_BYTES),
 });
 
 export const publishKeyPackageOutputSchema: z.ZodObject<{
@@ -58,7 +80,7 @@ export const publishKeyPackageOutputSchema: z.ZodObject<{
 export const consumeKeyPackageInputSchema: z.ZodObject<{
   id: z.ZodString;
 }, z.core.$strip> = z.object({
-  id: z.string().min(1),
+  id: identifierSchema,
 });
 
 export const consumedKeyPackageSchema: z.ZodObject<{
@@ -118,7 +140,10 @@ export const availableKeyPackageSchema: z.ZodObject<{
 export const removeKeyPackagesInputSchema: z.ZodObject<{
   kp_refs: z.ZodArray<z.ZodString>;
 }, z.core.$strip> = z.object({
-  kp_refs: z.array(z.string().min(1)).min(1),
+  kp_refs: z
+    .array(identifierSchema)
+    .min(1)
+    .max(MAX_COORDINATOR_REMOVAL_REFS_PER_REQUEST),
 });
 
 export const removeKeyPackagesOutputSchema: z.ZodObject<{
@@ -127,17 +152,25 @@ export const removeKeyPackagesOutputSchema: z.ZodObject<{
   kp_refs: z.array(z.string()),
 });
 
-export const listAvailableKeyPackagesInputSchema = emptyInputSchema;
+export const listAvailableKeyPackagesInputSchema = z
+  .object({
+    search: searchPubkeysSchema.optional(),
+    cursor: cursorSchema.optional(),
+    limit: pageLimitSchema.optional(),
+  })
+  .refine((input) => input.limit !== undefined || input.cursor === undefined, {
+    message: "cursor requires limit",
+  });
 
-export const listAvailableKeyPackagesOutputSchema: z.ZodObject<{
-  keyPackages: z.ZodArray<z.ZodObject<{
-      pk: z.ZodString;
-      kp_ref: z.ZodString;
-      last_resort: z.ZodBoolean;
-      at: z.ZodNumber;
-  }, z.core.$strip>>;
-}, z.core.$strip> = z.object({
+export const listAvailableKeyPackagesOutputSchema = z.object({
   keyPackages: z.array(availableKeyPackageSchema),
+  next: z
+    .object({
+      search: searchPubkeysSchema.optional(),
+      cursor: cursorSchema,
+      limit: pageLimitSchema,
+    })
+    .optional(),
 });
 
 export const pendingWelcomeSchema: z.ZodObject<{
@@ -177,24 +210,25 @@ export const consumedJoinRequestWithGroupRefSchema: z.ZodObject<{
     gid: z.string().min(1),
   });
 
-export const fetchPendingWelcomesInputSchema: z.ZodObject<{
-  consumed: z.ZodOptional<z.ZodArray<z.ZodObject<{
-      kp_ref: z.ZodString;
-      at: z.ZodNumber;
-  }, z.core.$strip>>>;
-}, z.core.$strip> = z.object({
-  consumed: z.array(consumedWelcomeRefSchema).optional(),
-});
+export const fetchPendingWelcomesInputSchema = z
+  .object({
+    consumed: z
+      .array(consumedWelcomeRefSchema)
+      .max(MAX_COORDINATOR_ACKS_PER_REQUEST)
+      .optional(),
+    cursor: cursorSchema.optional(),
+    limit: pageLimitSchema.optional(),
+  })
+  .refine((input) => input.limit !== undefined || input.cursor === undefined, {
+    message: "cursor requires limit",
+  })
+  .refine((input) => input.cursor === undefined || input.consumed === undefined, {
+    message: "consumed requires the first page",
+  });
 
-export const fetchPendingWelcomesOutputSchema: z.ZodObject<{
-  welcomes: z.ZodArray<z.ZodObject<{
-      kp_ref: z.ZodString;
-      welcome_64: z.ZodString;
-      at: z.ZodNumber;
-      after: z.ZodOptional<z.ZodNumber>;
-  }, z.core.$strip>>;
-}, z.core.$strip> = z.object({
+export const fetchPendingWelcomesOutputSchema = z.object({
   welcomes: z.array(pendingWelcomeSchema),
+  next: z.object({ cursor: cursorSchema, limit: pageLimitSchema }).optional(),
 });
 
 export const storeWelcomeInputSchema: z.ZodObject<{
@@ -203,9 +237,9 @@ export const storeWelcomeInputSchema: z.ZodObject<{
   welcome_64: z.ZodString;
   after: z.ZodOptional<z.ZodNumber>;
 }, z.core.$strip> = z.object({
-  target_pk: z.string().min(1),
-  kp_ref: z.string().min(1),
-  welcome_64: z.string().min(1),
+  target_pk: identifierSchema,
+  kp_ref: identifierSchema,
+  welcome_64: boundedBase64Schema(MAX_COORDINATOR_MLS_PAYLOAD_BYTES),
   // Cursor of the Commit that made this Welcome. An invitee's MLS state
   // already contains that Commit, so replay must start after it.
   after: z.number().int().positive().optional(),
@@ -222,8 +256,8 @@ export const storeJoinRequestInputSchema: z.ZodObject<{
   kp_ref: z.ZodString;
   invite_token: z.ZodOptional<z.ZodString>;
 }, z.core.$strip> = z.object({
-  gid: z.string().min(1),
-  kp_ref: z.string().min(1),
+  gid: identifierSchema,
+  kp_ref: identifierSchema,
   invite_token: z.string().min(1).optional(),
 });
 
@@ -264,23 +298,39 @@ export const fetchPendingJoinRequestsOutputSchema: z.ZodObject<{
 
 export const fetchManyPendingJoinRequestsGroupInputSchema: z.ZodObject<{
   gid: z.ZodString;
+  cursor: z.ZodOptional<z.ZodString>;
 }, z.core.$strip> = z.object({
-  gid: z.string().min(1),
+  gid: identifierSchema,
+  cursor: cursorSchema.optional(),
 });
 
-export const fetchManyPendingJoinRequestsInputSchema: z.ZodObject<{
-  groups: z.ZodArray<z.ZodObject<{
-      gid: z.ZodString;
-  }, z.core.$strip>>;
-  consumed: z.ZodOptional<z.ZodArray<z.ZodObject<{
-      pk: z.ZodString;
-      at: z.ZodNumber;
-      gid: z.ZodString;
-  }, z.core.$strip>>>;
-}, z.core.$strip> = z.object({
-  groups: z.array(fetchManyPendingJoinRequestsGroupInputSchema).min(1),
-  consumed: z.array(consumedJoinRequestWithGroupRefSchema).optional(),
-});
+const fetchManyPendingJoinRequestsGroupsSchema = z
+  .array(fetchManyPendingJoinRequestsGroupInputSchema)
+  .min(1)
+  .max(MAX_COORDINATOR_GROUPS_PER_REQUEST)
+  .refine(hasUniqueGroups, { message: "Duplicate group id" });
+
+export const fetchManyPendingJoinRequestsInputSchema = z
+  .object({
+    groups: fetchManyPendingJoinRequestsGroupsSchema,
+    consumed: z
+      .array(consumedJoinRequestWithGroupRefSchema)
+      .max(MAX_COORDINATOR_ACKS_PER_REQUEST)
+      .optional(),
+    limit: pageLimitSchema.optional(),
+  })
+  .refine(
+    (input) =>
+      input.limit !== undefined ||
+      input.groups.every((group) => group.cursor === undefined),
+    { message: "cursor requires limit" },
+  )
+  .refine(
+    (input) =>
+      input.consumed === undefined ||
+      input.groups.every((group) => group.cursor === undefined),
+    { message: "consumed requires the first page" },
+  );
 
 export const joinRequestWithGroupSchema: z.ZodObject<{
   pk: z.ZodString;
@@ -292,24 +342,22 @@ export const joinRequestWithGroupSchema: z.ZodObject<{
   gid: z.string(),
 });
 
-export const fetchManyPendingJoinRequestsOutputSchema: z.ZodObject<{
-  requests: z.ZodArray<z.ZodObject<{
-      pk: z.ZodString;
-      kp_ref: z.ZodString;
-      at: z.ZodNumber;
-      invite_token: z.ZodOptional<z.ZodString>;
-      gid: z.ZodString;
-  }, z.core.$strip>>;
-}, z.core.$strip> = z.object({
+export const fetchManyPendingJoinRequestsOutputSchema = z.object({
   requests: z.array(joinRequestWithGroupSchema),
+  next: z
+    .object({
+      groups: fetchManyPendingJoinRequestsGroupsSchema,
+      limit: pageLimitSchema,
+    })
+    .optional(),
 });
 
 export const postGroupMessageInputSchema: z.ZodObject<{
   msg_64: z.ZodString;
   gid: z.ZodString;
 }, z.core.$strip> = z.object({
-  msg_64: z.string().min(1),
-  gid: z.string().min(1),
+  msg_64: boundedBase64Schema(MAX_COORDINATOR_MLS_PAYLOAD_BYTES),
+  gid: identifierSchema,
 });
 
 export const postGroupMessageOutputSchema: z.ZodObject<{
@@ -327,7 +375,7 @@ export const fetchGroupMessagesInputSchema: z.ZodObject<{
   after: z.ZodOptional<z.ZodNumber>;
   since_epoch: z.ZodOptional<z.ZodString>;
 }, z.core.$strip> = z.object({
-  gid: z.string().min(1),
+  gid: identifierSchema,
   after: z.number().int().positive().optional(),
   since_epoch: z
     .string()
@@ -358,18 +406,30 @@ export const fetchGroupMessagesOutputSchema: z.ZodObject<{
   messages: z.array(groupMessageSchema),
 });
 
-export const fetchManyGroupMessagesInputSchema: z.ZodObject<{
-  groups: z.ZodArray<z.ZodObject<{
-      gid: z.ZodString;
-      after: z.ZodOptional<z.ZodNumber>;
-      since_epoch: z.ZodOptional<z.ZodString>;
-  }, z.core.$strip>>;
-}, z.core.$strip> = z.object({
-  groups: z.array(fetchGroupMessagesInputSchema).min(1),
+const fetchGroupMessagesPageInputSchema = fetchGroupMessagesInputSchema.extend({
+  /** Exclusive upper cursor captured by the first page of a bounded read. */
+  before: z.number().int().positive().optional(),
 });
 
-export const fetchManyGroupMessagesOutputSchema =
-  fetchGroupMessagesOutputSchema;
+export const fetchManyGroupMessagesInputSchema = z
+  .object({
+    groups: z
+      .array(fetchGroupMessagesPageInputSchema)
+      .min(1)
+      .max(MAX_COORDINATOR_GROUPS_PER_REQUEST)
+      .refine(hasUniqueGroups, { message: "Duplicate group id" }),
+    limit: pageLimitSchema.optional(),
+  })
+  .refine(
+    (input) =>
+      input.limit !== undefined ||
+      input.groups.every((group) => group.before === undefined),
+    { message: "before requires limit" },
+  );
+
+export const fetchManyGroupMessagesOutputSchema = fetchGroupMessagesOutputSchema.extend({
+  next: fetchManyGroupMessagesInputSchema.optional(),
+});
 
 export const subscribeGroupMessagesInputSchema = fetchGroupMessagesInputSchema;
 
@@ -379,14 +439,12 @@ export const subscribeGroupMessagesOutputSchema: z.ZodObject<{
   subscribed: z.literal(true),
 });
 
-export const subscribeManyGroupMessagesInputSchema: z.ZodObject<{
-  groups: z.ZodArray<z.ZodObject<{
-      gid: z.ZodString;
-      after: z.ZodOptional<z.ZodNumber>;
-      since_epoch: z.ZodOptional<z.ZodString>;
-  }, z.core.$strip>>;
-}, z.core.$strip> = z.object({
-  groups: z.array(fetchGroupMessagesInputSchema).min(1),
+export const subscribeManyGroupMessagesInputSchema = z.object({
+  groups: z
+    .array(fetchGroupMessagesInputSchema)
+    .min(1)
+    .max(MAX_COORDINATOR_GROUPS_PER_REQUEST)
+    .refine(hasUniqueGroups, { message: "Duplicate group id" }),
 });
 
 export const subscribeManyGroupMessagesOutputSchema: z.ZodObject<{
