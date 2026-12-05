@@ -302,6 +302,16 @@ describe("canonical Cordn group references", () => {
     }));
     expect(parseInviteUrl(url.toString())?.relayUrls).toEqual(["ws://relay.example", "wss://relay.example"]);
   });
+
+  test("opens legacy room IDs larger than the Bech32 TLV limit on the local shell", () => {
+    const groupId = "é".repeat(128);
+    const coordinator = nip19.nprofileEncode({ pubkey: COORDINATOR, relays: ["ws://relay.example"] });
+    const invite = parseInviteUrl(urlWith({ c: coordinator }, `/chat/${encodeURIComponent(groupId)}`))!;
+    const reopened = createRoomNavigationUrl("https://local.example", invite);
+    expect(new URL(reopened).origin).toBe("https://local.example");
+    expect(parseInviteUrl(reopened)).toEqual(invite);
+    expect(() => createInviteUrl(ORIGIN, invite)).toThrow(/255 bytes/);
+  });
 });
 
 describe("parseInviteUrl", () => {
