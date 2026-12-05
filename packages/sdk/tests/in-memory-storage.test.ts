@@ -128,6 +128,67 @@ function emptySnapshot(
   };
 }
 
+describe("bounded storage reads", () => {
+  test("welcome acknowledgements are idempotent and do not read another page", () => {
+    const persist = vi.fn();
+    const storage = new InMemoryCoordinatorStorage(null, persist);
+    const first = storage.storeWelcome(welcomeRecord("one", 1));
+    const second = storage.storeWelcome(welcomeRecord("two", 2));
+    expect([...storage.iteratePendingWelcomes(ALICE, first.sequence, second.sequence)]).toEqual([]);
+    const ack = { keyPackageReference: "one", createdAt: 1 };
+    storage.consumePendingWelcomes(ALICE, [ack]);
+    persist.mockClear();
+    storage.consumePendingWelcomes(ALICE, [ack]);
+    storage.consumePendingWelcomes(ALICE, []);
+    storage.consumePendingWelcomes(BOB, [ack]);
+    expect(persist).not.toHaveBeenCalled();
+    expect([...storage.iteratePendingWelcomes(ALICE)]).toEqual([expect.objectContaining({ readAt: null, keyPackageReference: "two" })]);
+    storage.consumePendingWelcomes(ALICE, [{ keyPackageReference: "two", createdAt: 2 }]);
+    expect([...storage.iteratePendingWelcomes(ALICE)]).toEqual([]);
+  });
+
+  test("join acknowledgements survive replay and leave unsent requests unread", () => {
+    const persist = vi.fn();
+    const storage = new InMemoryCoordinatorStorage(null, persist);
+    const first = storage.storeJoinRequest(joinRequest(ALICE, 1));
+    const second = storage.storeJoinRequest(joinRequest(BOB, 2));
+    expect([...storage.iteratePendingJoinRequests("group-a", first.sequence, second.sequence)]).toEqual([]);
+    const ack = { requesterStablePubkey: ALICE, createdAt: 1 };
+    storage.consumePendingJoinRequests("group-a", [ack]);
+    persist.mockClear();
+    storage.consumePendingJoinRequests("group-a", [ack]);
+    storage.consumePendingJoinRequests("group-b", [ack]);
+    expect(persist).not.toHaveBeenCalled();
+    expect([...storage.iteratePendingJoinRequests("group-a")]).toEqual([expect.objectContaining({ readAt: null, requesterStablePubkey: BOB })]);
+    storage.consumePendingJoinRequests("group-a", [{ requesterStablePubkey: BOB, createdAt: 2 }]);
+    expect([...storage.iteratePendingJoinRequests("group-a")]).toEqual([]);
+  });
+
+  test("message iterators honor zero, positive, and missing epoch bounds", () => {
+    const storage = new InMemoryCoordinatorStorage();
+    const first = appendMessage(storage, "group-a", Uint8Array.of(1), 1n);
+    const second = appendMessage(storage, "group-a", Uint8Array.of(2), 2n);
+    expect([...storage.iterateGroupMessages({ groupId: "empty" })]).toEqual([]);
+    expect([...storage.iterateGroupMessages({ groupId: "group-a", sinceEpoch: 0n })]).toEqual([first, second]);
+    expect([...storage.iterateGroupMessages({ groupId: "group-a", sinceEpoch: 2n })]).toEqual([second]);
+  });
+
+  test("rejects ambiguous or invalid persisted insertion order", () => {
+    const storage = new InMemoryCoordinatorStorage();
+    storage.storeWelcome(welcomeRecord("one", 1));
+    storage.storeJoinRequest(joinRequest(ALICE, 1));
+    const snapshot = storage.toSnapshot();
+    snapshot.joinRequests[0]!.sequence = snapshot.welcomes[0]!.sequence;
+    expect(() => new InMemoryCoordinatorStorage(snapshot)).toThrow("Duplicate coordinator storage sequence");
+    for (const invalid of [-1, 0.5]) {
+      snapshot.joinRequests[0]!.sequence = invalid;
+      expect(() => new InMemoryCoordinatorStorage(snapshot)).toThrow("Invalid coordinator storage sequence");
+      expect(() => new InMemoryCoordinatorStorage(emptySnapshot({ nextSequence: invalid })))
+        .toThrow("Invalid coordinator storage next sequence");
+    }
+  });
+});
+
 describe("key packages", () => {
   test("lists by identity and across identities, and is empty for strangers", () => {
     const storage = new InMemoryCoordinatorStorage();
