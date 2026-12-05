@@ -3,6 +3,7 @@
 import { afterEach, describe, expect, test } from "vitest";
 
 import { ChatCoordinatorClient } from "../src/client/coordinator-client.js";
+import { createInviteUrl, parseInviteUrl } from "../src/client/invite.js";
 import {
   addMember,
   createKeyPackage,
@@ -55,6 +56,12 @@ type UpstreamCliSessionConstructor = new (options: {
 const upstreamCliSessionPath = process.env.CORDN_UPSTREAM_CLI_SESSION;
 const upstreamInteropTest = upstreamCliSessionPath ? test : test.skip;
 
+async function upstreamGroupRefs(): Promise<Pick<typeof import("@cordn/core"), "encodeGroupRef" | "decodeGroupRef">> {
+  const path = process.env.CORDN_UPSTREAM_GROUP_REF;
+  if (!path) throw new Error("Missing pinned upstream group-reference module path");
+  return import(path);
+}
+
 describe("pinned upstream Cordn CLI interoperability", () => {
   let relay: MockRelay | null = null;
   let running: RunningTransport | null = null;
@@ -104,14 +111,22 @@ describe("pinned upstream Cordn CLI interoperability", () => {
         relayUrls: [relay.url],
       }, hostSigner);
 
+      const { decodeGroupRef } = await upstreamGroupRefs();
+      const invite = new URL(createInviteUrl("https://cahmls.example", {
+        groupId: roomId,
+        coordinatorPubkey: coordinatorKeys.identity.publicKeyHex,
+        relayUrls: [relay.url],
+      }));
+      const ref = decodeGroupRef(invite.pathname.slice("/chat/".length));
+      expect(ref.coordinatorPubkey).toBe(coordinatorKeys.identity.publicKeyHex);
       guest = new CliSession({
-        serverPubkey: coordinatorKeys.identity.publicKeyHex,
+        serverPubkey: ref.coordinatorPubkey!,
         relays: [relay.url],
       });
       const guestKeyPackage = await guest.generateKeyPackage("guest", {
         lastResort: true,
       });
-      await guest.storeJoinRequest(roomId, "guest");
+      await guest.storeJoinRequest(ref.gid, "guest");
 
       const [request] = await host.fetchJoinRequests(roomId);
       expect(request).toMatchObject({
@@ -295,7 +310,18 @@ describe("pinned upstream Cordn CLI interoperability", () => {
         welcome!.welcome_64,
         cahmlsKeyPackage.stored,
       );
-      const roomId = groupId(cahmlsState);
+      const { encodeGroupRef } = await upstreamGroupRefs();
+      const shared = encodeGroupRef({
+        gid: groupId(cahmlsState),
+        coordinatorPubkey: coordinatorKeys.identity.publicKeyHex,
+        relays: [relay.url],
+      });
+      const target = parseInviteUrl(shared);
+      if (!target) throw new Error("Could not open pinned Cordn group reference");
+      expect(target.relayUrls).toEqual([relay.url]);
+      await host.close();
+      host = new ChatCoordinatorClient(target, cahmlsSigner);
+      const roomId = target.groupId;
 
       await guest.sendMessage("upstream-room", "hello from the Cordn inviter");
       const [cordnMessage] = await host.fetchMessages(roomId, welcome?.after);
