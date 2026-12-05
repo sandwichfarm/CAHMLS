@@ -2,7 +2,7 @@ import { Client } from "@contextvm/mcp-sdk/client/index.js";
 import { InMemoryTransport } from "@contextvm/mcp-sdk/inMemory.js";
 import { McpServer } from "@contextvm/mcp-sdk/server/mcp";
 import { OpenStreamWriter } from "@contextvm/sdk/transport";
-import { finalizeEvent, generateSecretKey, getPublicKey, type NostrEvent } from "nostr-tools";
+import { finalizeEvent, generateSecretKey, getPublicKey, nip19, type NostrEvent } from "nostr-tools";
 import { encode, keyPackageEncoder, mlsMessageEncoder, wireformats, type KeyPackage } from "ts-mls";
 import { afterEach, beforeAll, describe, expect, test, vi } from "vitest";
 import type { ZodType } from "zod";
@@ -421,6 +421,35 @@ describe("key package tools", () => {
     expect(contracts.listAvailableKeyPackagesOutputSchema.safeParse(structuredContent).success).toBe(true);
   });
 
+  test("kp_list applies canonical search before bounded paging and survives a deletion", async () => {
+    const { adapter, coordinator, publish } = harness();
+    await publish(aliceKeys[0]!, alice);
+    await publish(aliceKeys[1]!, alice);
+    await publish(aliceKeys[2]!, alice);
+
+    const filtered = adapter.listAvailableKeyPackages({
+      search: [nip19.npubEncode(alice.pubkey)],
+      limit: 1,
+    }).structuredContent;
+    expect(filtered.keyPackages.map((entry) => entry.pk)).toEqual([alice.pubkey]);
+    expect(filtered.next?.search).toEqual([alice.pubkey]);
+
+    const first = adapter.listAvailableKeyPackages({ limit: 1 }).structuredContent;
+    expect(first.keyPackages.map((entry) => entry.kp_ref)).toEqual([aliceKeys[0]!.stored.reference]);
+    coordinator.removeKeyPackage(aliceKeys[1]!.stored.reference);
+
+    const final = adapter.listAvailableKeyPackages(first.next!).structuredContent;
+    expect(final.keyPackages.map((entry) => entry.kp_ref)).toEqual([aliceKeys[2]!.stored.reference]);
+    expect(final).not.toHaveProperty("next");
+  });
+
+  test("kp_list rejects malformed canonical filters and continuation cursors without a limit", () => {
+    expect(contracts.listAvailableKeyPackagesInputSchema.safeParse({ cursor: "1:2" }).success).toBe(false);
+    expect(() => harness().adapter.listAvailableKeyPackages({ search: ["nsec1secret"] })).toThrow(
+      "Invalid pubkey reference",
+    );
+  });
+
   test("kp_take returns null for an unknown identifier", () => {
     const { adapter } = harness();
 
@@ -544,6 +573,28 @@ describe("welcome tools", () => {
     expect(fetch).toHaveBeenCalledWith(bob.pubkey, [{ keyPackageReference: "kp", createdAt: 5 }]);
   });
 
+  test("welcome_take retires first-page acknowledgements before its finite snapshot", () => {
+    const { adapter } = harness();
+    const acknowledged = adapter.storeWelcome({ target_pk: bob.pubkey, kp_ref: "old", welcome_64 });
+    adapter.storeWelcome({ target_pk: bob.pubkey, kp_ref: "new", welcome_64 });
+
+    const page = adapter.fetchPendingWelcomes({
+      consumed: [{ kp_ref: "old", at: acknowledged.structuredContent.at }],
+      limit: 1,
+    }, { _meta: { clientPubkey: bob.pubkey } }).structuredContent;
+
+    expect(page.welcomes.map((welcome) => welcome.kp_ref)).toEqual(["new"]);
+    expect(page).not.toHaveProperty("next");
+  });
+
+  test("welcome_take rejects acknowledgement and cursor combinations on continuations", () => {
+    expect(contracts.fetchPendingWelcomesInputSchema.safeParse({
+      consumed: [{ kp_ref: "kp", at: 1 }],
+      cursor: "1:2",
+      limit: 1,
+    }).success).toBe(false);
+  });
+
   test("welcome_take requires the injected pubkey", () => {
     const { adapter } = harness();
 
@@ -655,6 +706,35 @@ describe("join request tools", () => {
       groups: [{ groupId: "g" }],
       consumed: [{ groupId: "g", requesterStablePubkey: alice.pubkey, createdAt: 1 }],
     });
+  });
+
+  test("join_request_take_many keeps independent next cursors and rejects ack continuations", async () => {
+    const { adapter, publish } = harness();
+    await publish(aliceKeys[0]!, alice);
+    await publish(bobKeys, bob);
+    await adapter.storeJoinRequest({ gid: "a", kp_ref: aliceKeys[0]!.stored.reference }, extra);
+    await adapter.storeJoinRequest(
+      { gid: "a", kp_ref: bobKeys.stored.reference },
+      { _meta: { clientPubkey: bob.pubkey } },
+    );
+
+    const first = adapter.fetchManyPendingJoinRequests({
+      groups: [{ gid: "a" }, { gid: "b" }],
+      limit: 1,
+    }).structuredContent;
+    expect(first.requests.map((request) => request.gid)).toEqual(["a"]);
+    expect(first.next).toEqual({
+      groups: [
+        { gid: "a", cursor: expect.stringMatching(/^\d+:\d+$/) },
+        { gid: "b", cursor: expect.stringMatching(/^0:\d+$/) },
+      ],
+      limit: 1,
+    });
+    expect(contracts.fetchManyPendingJoinRequestsInputSchema.safeParse({
+      groups: [{ gid: "a", cursor: "1:2" }],
+      consumed: [{ gid: "a", pk: alice.pubkey, at: 1 }],
+      limit: 1,
+    }).success).toBe(false);
   });
 });
 
@@ -803,6 +883,16 @@ describe("group message tools", () => {
     const final = adapter.fetchManyGroupMessages(first.next!).structuredContent;
     expect(final.messages.map((message) => message.msg_64)).toEqual([opaqueMessage(2)]);
     expect(final).not.toHaveProperty("next");
+  });
+
+  test("msg_fetch_many rejects duplicate groups and bounded snapshots without a limit", () => {
+    expect(contracts.fetchManyGroupMessagesInputSchema.safeParse({
+      groups: [{ gid: "a" }, { gid: "a" }],
+      limit: 1,
+    }).success).toBe(false);
+    expect(contracts.fetchManyGroupMessagesInputSchema.safeParse({
+      groups: [{ gid: "a", before: 2 }],
+    }).success).toBe(false);
   });
 });
 
