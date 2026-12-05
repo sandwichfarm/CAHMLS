@@ -2,18 +2,18 @@
 gsd_state_version: 1.0
 milestone: v1.1
 milestone_name: Quality of Life & Polish
-current_phase: 25
-current_phase_name: JSR SDK Publication
-status: "Phase 25 draft PR #19 — MIT selected, awaiting CI and publication"
-stopped_at: Phase 25 implementation and MIT license pushed; JSR dry run passes
-last_updated: "2026-11-13T10:12:24Z"
-last_activity: 2026-11-13
+current_phase: 27
+current_phase_name: Cordn Bounded Read Pagination
+status: "Independent verification"
+stopped_at: Pagination implemented on the issue 20 feature branch
+last_updated: "2026-12-05"
+last_activity: 2026-12-05
 progress:
-  total_phases: 8
+  total_phases: 12
   completed_phases: 7
-  total_plans: 25
+  total_plans: 28
   completed_plans: 24
-last_activity_desc: JSR publication workflow and source package prepared in draft PR 19
+last_activity_desc: Checked current Cordn contracts and real relay pagination
 ---
 
 # Project State
@@ -23,14 +23,14 @@ last_activity_desc: JSR publication workflow and source package prepared in draf
 See: .planning/PROJECT.md (updated 2026-08-02)
 
 **Core value:** A single browser tab acts as a fully functional, self-sovereign Cordn coordinator reachable over Nostr relays — no backend, no account, no installation.
-**Current focus:** Phase 25 — JSR SDK Publication
+**Current focus:** Phase 27 — Cordn Bounded Read Pagination
 
 ## Current Position
 
-Phase: 25 (JSR SDK Publication) — VERIFYING
-Plan: 25-02 verified; 25-01 awaits green CI and publication
-Status: Draft PR #19; no JSR version published
-Last activity: 2026-11-13
+Phase 27 implements the four Cordn bounded reads and their storage and client requirements. Its separate branch is `feat/cordn-pagination`. [Issue #20](https://github.com/sandwichfarm/CAHMLS/issues/20)
+
+## Earlier delivery notes (2026-11-13)
+
 Pull request: [#7 — maximize room QR codes](https://github.com/sandwichfarm/CAHMLS/pull/7) — open, CI in progress. [#6](https://github.com/sandwichfarm/CAHMLS/pull/6) merged 2026-08-06.
 README refresh: [#16 — rewrite README for CAHMLS](https://github.com/sandwichfarm/CAHMLS/pull/16) — merged, outside phase scope.
 SDK extraction: Phase 24 — [#17 — extract coordinator and client into @cahmls/sdk](https://github.com/sandwichfarm/CAHMLS/pull/17) — opened 2026-11-05. Deferred: [#18](https://github.com/sandwichfarm/CAHMLS/issues/18).
@@ -134,6 +134,4 @@ None yet.
 
 ## Session Continuity
 
-Last session: 2026-11-13T10:12:24Z
-Stopped at: Phase 25 draft PR #19; MIT selected, await green CI and authorized merge/publication
-Resume file: None
+Phase 27 evidence lives under `.planning/phases/27-cordn-bounded-read-pagination/`.
