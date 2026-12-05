@@ -270,6 +270,27 @@ Plans:
 
 **UI hint**: yes
 
+### Phase 27: Cordn Bounded Read Pagination
+
+**Goal**: CAHMLS's four coordinator read methods provide Cordn-compatible bounded, snapshot-stable, deletion-safe pages while preserving legacy unbounded clients and both storage modes.
+**Depends on**: Phase 24
+**Requirements**: PAG-01, PAG-02, PAG-03, PAG-04, PAG-05, PAG-06, PAG-07
+**Success Criteria** (what must be TRUE):
+
+  1. All four reads honor shared positive count and encoded-byte bounds, emit complete server-authored continuations, and leave omitted-limit behavior complete and unchanged.
+  2. Multi-group pages retain caller order, independent cursors, and the first request's finite high-water snapshot, including groups not reached on an earlier page.
+  3. Opaque keyset continuations survive consumption/deletion and persisted snapshots restore safe insertion sequences from both current and legacy data.
+  4. Acks occur only before the first page, can be safely split, and never widen or recapture a continuation snapshot.
+  5. Live parity, pinned upstream interop, complete storage/conformance coverage, and all repository gates pass in a PR containing only issue #20 pagination work.
+
+**Plans**: 3 plans
+
+- [ ] 27-01-PLAN.md — Add snapshot-safe insertion sequences and deletion-safe iteration to both storage modes.
+- [ ] 27-02-PLAN.md — Implement all four bounded wire handlers, count/byte page bounds, continuations, acknowledgements, and filters.
+- [ ] 27-03-PLAN.md — Add transport-client paging coverage, restore live parity/current interop, and deliver issue #20.
+
+**UI hint**: no
+
 ## Progress
 
 | Phase | Plans Complete | Status | Completed |
@@ -286,3 +307,4 @@ Plans:
 | 24. SDK Extraction | 1/1 | Complete | 2026-11-05 |
 | 25. JSR SDK Publication | 1/2 | Awaiting CI and publication | - |
 | 26. Cordn Bech32 Group References | 0/2 | Planned | - |
+| 27. Cordn Bounded Read Pagination | 0/3 | Planned | - |

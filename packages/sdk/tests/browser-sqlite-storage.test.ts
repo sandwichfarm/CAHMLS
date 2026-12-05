@@ -191,6 +191,34 @@ describe("SQLite persistence", () => {
     restarted.close();
   });
 
+  test("restores pagination sequences after a persistent restart", async () => {
+    const first = await createBrowserCoordinatorStorage(true, COORDINATOR_A);
+    const original = first.publishKeyPackage({
+      stablePubkey: "guest",
+      keyPackage,
+      keyPackageRef: "pagination-kp",
+      isLastResort: false,
+      publishedAt: 1,
+      publicationEvent: { id: "pagination-event" } as never,
+    });
+    first.close();
+
+    const restarted = await createBrowserCoordinatorStorage(true, COORDINATOR_A);
+    const later = restarted.publishKeyPackage({
+      stablePubkey: "guest",
+      keyPackage,
+      keyPackageRef: "pagination-kp-later",
+      isLastResort: false,
+      publishedAt: 2,
+      publicationEvent: { id: "pagination-event-later" } as never,
+    });
+
+    expect([...restarted.iterateAllKeyPackages()].map((record) => record.sequence))
+      .toEqual([original.sequence, later.sequence]);
+    expect(later.sequence).toBeGreaterThan(original.sequence!);
+    restarted.close();
+  });
+
   test("overwrites the single snapshot row on each change", async () => {
     const storage = await createBrowserCoordinatorStorage(true, COORDINATOR_A);
 

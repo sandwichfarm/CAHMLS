@@ -139,6 +139,16 @@
 - **GRREF-05**: Paste, camera, address-bar, room-action, and invite-message entry points resolve the same validated group coordinates while generated QR and copied invitation payloads expose the canonical format.
 - **GRREF-06**: Automated SDK, browser, and pinned upstream interoperability evidence proves CAHMLS-created and Cordn-created group references preserve coordinates and complete real join/admission and encrypted-message flows.
 
+### Cordn Bounded Read Pagination
+
+- **PAG-01**: `msg_fetch_many`, `kp_list`, `welcome_take`, and `join_request_take_many` accept optional positive page limits, preserve legacy complete responses when omitted, and return server-authored `next` requests only when snapshot records remain.
+- **PAG-02**: Count and encoded-byte budgets bound each page; an individually oversized record is emitted alone and continuation always advances.
+- **PAG-03**: First bounded reads capture finite high-water snapshots, exclude later inserts, and preserve independent per-group positions and caller group order through every continuation.
+- **PAG-04**: Key-package, welcome, and join-request opaque continuations are deletion-safe and never depend on the continued existence of their preceding record.
+- **PAG-05**: Consumed acknowledgements are retired before the first page, are forbidden on continuations, remain idempotent, and can be split at the server maximum without changing the retained read snapshot.
+- **PAG-06**: In-memory operation and persisted SQLite/fallback snapshots preserve insertion sequences, high-water state, legacy stored data, and existing unbounded behavior across reload.
+- **PAG-07**: Live Cordn contract parity, pinned upstream interoperability, storage/conformance coverage, and the complete repository quality gate pass for the issue #20-only pull request.
+
 | Requirement | Phase | Status |
 |-------------|-------|--------|
 | IDEN-01 | Phase 15 | Complete |
@@ -209,13 +219,20 @@
 | GRREF-04 | Phase 26 | Pending |
 | GRREF-05 | Phase 26 | Pending |
 | GRREF-06 | Phase 26 | Pending |
+| PAG-01 | Phase 27 | Pending |
+| PAG-02 | Phase 27 | Pending |
+| PAG-03 | Phase 27 | Pending |
+| PAG-04 | Phase 27 | Pending |
+| PAG-05 | Phase 27 | Pending |
+| PAG-06 | Phase 27 | Pending |
+| PAG-07 | Phase 27 | Pending |
 
 **Coverage:**
 
-- v1.1 requirements: 70 total
-- Mapped to phases: 68
-- Unmapped: 2 pre-existing entries (`NOTF-06`, `SHELL-03`); all Phase 26 requirements are mapped.
+- v1.1 requirements: 77 total
+- Mapped to phases: 75
+- Unmapped: 2 pre-existing entries (`NOTF-06`, `SHELL-03`); all Phase 26 and 27 requirements are mapped.
 
 ---
 *Requirements defined: 2026-08-02*
-*Last updated: 2026-12-05 after adding Cordn Bech32 group-reference interoperability*
+*Last updated: 2026-12-05 for Cordn Bech32 invitations and coordinator pagination*

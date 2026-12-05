@@ -8,6 +8,8 @@ export interface PublishedKeyPackageRecord {
   isLastResort: boolean;
   publishedAt: number;
   publicationEvent: NostrEvent;
+  /** Monotonic storage sequence used only for bounded coordinator reads. */
+  sequence?: number;
 }
 
 export interface WelcomeQueueRecord {
@@ -18,6 +20,8 @@ export interface WelcomeQueueRecord {
   readAt: number | null;
   /** Cursor of the Commit already incorporated by the Welcome. */
   joinAfterCursor?: number;
+  /** Monotonic storage sequence used only for bounded coordinator reads. */
+  sequence?: number;
 }
 
 export interface ConsumedWelcomeRef {
@@ -41,6 +45,8 @@ export interface JoinRequestRecord {
   inviteToken?: string;
   createdAt: number;
   readAt: number | null;
+  /** Monotonic storage sequence used only for bounded coordinator reads. */
+  sequence?: number;
 }
 
 export interface GroupRoutingRecord {
@@ -90,6 +96,12 @@ export interface FetchGroupMessagesInput {
   groupId: string;
   afterCursor?: number;
   sinceEpoch?: bigint;
+}
+
+/** Read-only bounds for a finite server-owned message snapshot. */
+export interface IterateGroupMessagesInput extends FetchGroupMessagesInput {
+  /** Exclusive upper cursor captured by the first bounded read. */
+  beforeCursor?: number;
 }
 
 export type SubscribeGroupMessagesInput = FetchGroupMessagesInput;

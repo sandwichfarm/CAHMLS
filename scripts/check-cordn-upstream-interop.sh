@@ -31,4 +31,5 @@ fi
 pnpm --dir "$upstream_dir" install --frozen-lockfile
 CORDN_UPSTREAM_CLI_SESSION="$upstream_dir/packages/cli/src/session.ts" \
   CORDN_UPSTREAM_GROUP_REF="$upstream_dir/packages/core/src/groupRef.ts" \
+  CORDN_UPSTREAM_COORDINATOR_CLIENT="$upstream_dir/packages/cli/src/coordinatorClient.ts" \
   pnpm --filter @cahmls/sdk exec vitest run tests/cordn-upstream-interop.test.ts --reporter=dot
