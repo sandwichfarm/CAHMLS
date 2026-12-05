@@ -59,7 +59,9 @@ Set `identityOwner` to `"anonymous"` for a key your application can retire and `
 
 ## Invites
 
-`createInviteUrl()` and `parseInviteUrl()` produce and read Cordn-compatible links. Local and insecure relay URLs are left out of invites, since other clients cannot reach them.
+`createInviteUrl()` produces a Cordn Web link of the form `/chat/cordn1…`. Its checksummed Bech32 reference carries the delivery group ID, coordinator public key, and shareable relay hints. CAHMLS keeps room metadata in the link's `m` parameter and an optional admission token in `i`. [Cordn group-reference specification](https://github.com/Cordn-msg/cordn/blob/4754fb63f5f52bb0b7c363dfe823871a7dbc6479/spec/applications/group-ref.md)
+
+`parseInviteUrl()` accepts the link or the bare `cordn1…` reference. It also reads fragment and `?g=` wrappers and older `/chat/<gid>?c=…` links. A reference with only a group ID uses the default Cordn coordinator.
 
 Treat invite contents as hints. Once a member has joined, `hostIdentityForRoom()` trusts a claimed host only if MLS proves the same creator key, and otherwise reports `Unknown host`. While a guest is still waiting for admission, it returns the invite's unverified claim, so label it accordingly.
 

@@ -1,10 +1,12 @@
 import { nip19 } from "nostr-tools";
+import { bech32 } from "@scure/base";
 import { afterEach, describe, expect, test, vi } from "vitest";
 
 import {
   CORDN_DEFAULT_COORDINATOR_PUBKEY,
   CORDN_DEFAULT_RELAY_URLS,
   createInviteUrl,
+  createRoomNavigationUrl,
   normalizeRoomHostIdentity,
   parseInviteMessage,
   parseInviteUrl,
@@ -29,6 +31,27 @@ function encodeMeta(value: unknown): string {
 
 function urlWith(params: Record<string, string>, path = "/chat/group"): string {
   return `${ORIGIN}${path}?${new URLSearchParams(params)}`;
+}
+
+const utf8 = new TextEncoder();
+
+function tlv(type: number, value: Uint8Array): Uint8Array {
+  const entry = new Uint8Array(value.length + 2);
+  entry[0] = type;
+  entry[1] = value.length;
+  entry.set(value, 2);
+  return entry;
+}
+
+function encodeReference(parts: Uint8Array[]): string {
+  const length = parts.reduce((total, part) => total + part.length, 0);
+  const data = new Uint8Array(length);
+  let offset = 0;
+  for (const part of parts) {
+    data.set(part, offset);
+    offset += part.length;
+  }
+  return bech32.encode("cordn", bech32.toWords(data), 5_000);
 }
 
 afterEach(() => {
@@ -85,18 +108,21 @@ describe("normalizeRoomHostIdentity", () => {
 });
 
 describe("createInviteUrl", () => {
-  test("builds the canonical Cordn shape", () => {
+  test("builds the canonical Cordn group-reference shape", () => {
     const url = new URL(createInviteUrl(ORIGIN, baseInvite));
 
     expect(url.origin).toBe(ORIGIN);
-    expect(url.pathname).toBe("/chat/group");
-    expect([...url.searchParams.keys()]).toEqual(["c", "m"]);
-    const decoded = nip19.decode(url.searchParams.get("c")!);
-    expect(decoded).toEqual({ type: "nprofile", data: { pubkey: COORDINATOR, relays: ["wss://relay.example"] } });
+    expect(url.pathname).toMatch(/^\/chat\/cordn1/);
+    expect([...url.searchParams.keys()]).toEqual(["m"]);
+    expect(parseInviteUrl(url.toString())).toMatchObject({
+      groupId: "group",
+      coordinatorPubkey: COORDINATOR,
+      relayUrls: ["wss://relay.example"],
+    });
   });
 
   test("uses only the origin of the shell URL", () => {
-    expect(createInviteUrl(`${ORIGIN}/some/path?x=1`, baseInvite).startsWith(`${ORIGIN}/chat/group?`)).toBe(true);
+    expect(createInviteUrl(`${ORIGIN}/some/path?x=1`, baseInvite).startsWith(`${ORIGIN}/chat/cordn1`)).toBe(true);
   });
 
   test.each(["ftp://app.example", "javascript:alert(1)", "not a url"])("refuses shell origin %s", (origin) => {
@@ -113,8 +139,7 @@ describe("createInviteUrl", () => {
       ...baseInvite,
       relayUrls: ["ws://localhost:4870", "wss://localhost:1", "ws://relay.plain", "wss://relay.example"],
     }));
-    const decoded = nip19.decode(url.searchParams.get("c")!);
-    expect(decoded).toMatchObject({ data: { relays: ["wss://relay.example"] } });
+    expect(parseInviteUrl(url.toString())?.relayUrls).toEqual(["wss://relay.example"]);
   });
 
   test("falls back to a default room name, and trims a provided one", () => {
@@ -164,6 +189,128 @@ describe("createInviteUrl", () => {
 
   test("accepts the ephemeral key mode", () => {
     expect(parseInviteUrl(createInviteUrl(ORIGIN, { ...baseInvite, coordinatorKeyMode: "ephemeral" }))?.coordinatorKeyMode).toBe("ephemeral");
+  });
+});
+
+describe("canonical Cordn group references", () => {
+  const GOLDEN_GID_ONLY =
+    "cordn1qqjr2dfsv5urgvps94jnywtz956rzep594snwvfk956rgd3kx56ngdpsxqcrqy4yh7d";
+  const GOLDEN_FULL =
+    "cordn1qgthwumn8ghj7un9d3shjtn90psk6urvv5hxxmmdqgv8wumn8ghj7cnpvd4h2upwv4uxzmtsd3jjucm0d5qjqqfrg4ncn27dauqjx3t83x4ummcpydzk0zdtehhszg69v7y6hn00qqjr2dfsv5urgvps94jnywtz956rzep594snwvfk956rgd3kx56ngdpsxqcrqv7vzv4";
+
+  test("decodes an exact upstream golden vector in the canonical route", () => {
+    expect(parseInviteUrl(`${ORIGIN}/chat/${GOLDEN_FULL}`)).toMatchObject({
+      groupId: "550e8400-e29b-41d4-a716-446655440000",
+      coordinatorPubkey: "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+      relayUrls: ["wss://relay.example.com", "wss://backup.example.com"],
+    });
+  });
+
+  test("accepts bare references with CAHMLS metadata and admission capability", () => {
+    const url = new URL(createInviteUrl(ORIGIN, { ...baseInvite, inviteToken: "capability" }));
+    const code = url.pathname.split("/").at(-1)!;
+    expect(parseInviteUrl(`${code}?${url.searchParams}`)).toMatchObject({
+      groupId: "group",
+      title: "Room",
+      inviteToken: "capability",
+    });
+  });
+
+  test("accepts a bare group-only reference without browser globals", () => {
+    vi.stubGlobal("location", undefined);
+    expect(parseInviteUrl(GOLDEN_GID_ONLY)).toEqual({
+      groupId: "550e8400-e29b-41d4-a716-446655440000",
+      coordinatorPubkey: CORDN_DEFAULT_COORDINATOR_PUBKEY,
+      relayUrls: [],
+      title: undefined,
+    });
+  });
+
+  test("encodes a reference without relay hints when none are shareable", () => {
+    const url = new URL(createInviteUrl(ORIGIN, { ...baseInvite, relayUrls: ["ws://localhost:4870"] }));
+    expect(parseInviteUrl(url.toString())?.relayUrls).toEqual([]);
+  });
+
+  test("accepts group references from an HTTPS fragment and g query wrapper", () => {
+    const url = new URL(createInviteUrl(ORIGIN, baseInvite));
+    const code = url.pathname.split("/").at(-1)!;
+    const metadata = url.searchParams.get("m")!;
+
+    expect(parseInviteUrl(`https://wrapper.example/#${code}?m=${metadata}`)).toMatchObject({
+      groupId: "group",
+      coordinatorPubkey: COORDINATOR,
+      title: "Room",
+    });
+    expect(parseInviteUrl(`https://wrapper.example/?g=${code}&m=${metadata}`)).toMatchObject({
+      groupId: "group",
+      coordinatorPubkey: COORDINATOR,
+      title: "Room",
+    });
+  });
+
+  test("accepts a group reference from a local HTTP wrapper", () => {
+    const url = new URL(createInviteUrl(ORIGIN, baseInvite));
+    const code = url.pathname.split("/").at(-1)!;
+    expect(parseInviteUrl(`http://localhost:5173/?g=${code}`)).toMatchObject({ groupId: "group" });
+    expect(parseInviteUrl(`http://localhost:5173/#${code}`)).toMatchObject({ groupId: "group" });
+  });
+
+  test("accepts a fragment reference without query metadata", () => {
+    expect(parseInviteUrl(`https://wrapper.example/#${GOLDEN_GID_ONLY}`)).toMatchObject({
+      groupId: "550e8400-e29b-41d4-a716-446655440000",
+      coordinatorPubkey: CORDN_DEFAULT_COORDINATOR_PUBKEY,
+      coordinatorOrigin: "https://wrapper.example",
+    });
+  });
+
+  test("does not mistake an unrelated fragment for a group reference", () => {
+    expect(parseInviteUrl("https://wrapper.example/#section")).toBeNull();
+  });
+
+  test("uses the canonical route over unrelated wrapper coordinates", () => {
+    const url = new URL(createInviteUrl(ORIGIN, baseInvite));
+    const code = url.pathname.split("/").at(-1)!;
+    expect(parseInviteUrl(`${ORIGIN}/chat/${code}?g=cordn1garbage#cordn1garbage`)).toMatchObject({
+      groupId: "group",
+      coordinatorPubkey: COORDINATOR,
+    });
+  });
+
+  test.each([
+    "",
+    "cordn1garbage",
+    `${ORIGIN}/chat/cordn1garbage`,
+    `${ORIGIN}/chat/%20cordn1garbage%20`,
+    `${ORIGIN}/?g=cordn1garbage`,
+    `${ORIGIN}/#cordn1garbage`,
+  ])("fails closed for malformed group references (%s)", (value) => {
+    expect(parseInviteUrl(value)).toBeNull();
+  });
+
+  test.each([
+    ["duplicate group identifiers", encodeReference([tlv(0, utf8.encode("one")), tlv(0, utf8.encode("two"))])],
+    ["missing group identifier", encodeReference([tlv(1, new Uint8Array(32))])],
+    ["relay without a coordinator", encodeReference([tlv(2, utf8.encode("wss://relay.example")), tlv(0, utf8.encode("group"))])],
+  ])("fails closed for invalid upstream TLV structure: %s", (_label, code) => {
+    expect(parseInviteUrl(`${ORIGIN}/chat/${code}`)).toBeNull();
+  });
+
+  test("keeps valid incoming ws relay hints for same-shell navigation", () => {
+    const url = new URL(createRoomNavigationUrl(ORIGIN, {
+      ...baseInvite,
+      relayUrls: ["ws://relay.example", "wss://relay.example"],
+    }));
+    expect(parseInviteUrl(url.toString())?.relayUrls).toEqual(["ws://relay.example", "wss://relay.example"]);
+  });
+
+  test("opens legacy room IDs larger than the Bech32 TLV limit on the local shell", () => {
+    const groupId = "é".repeat(128);
+    const coordinator = nip19.nprofileEncode({ pubkey: COORDINATOR, relays: ["ws://relay.example"] });
+    const invite = parseInviteUrl(urlWith({ c: coordinator, m: encodeMeta({ name: "Old room" }) }, `/chat/${encodeURIComponent(groupId)}`))!;
+    const reopened = createRoomNavigationUrl("https://local.example", invite);
+    expect(new URL(reopened).origin).toBe("https://local.example");
+    expect(parseInviteUrl(reopened)).toEqual(invite);
+    expect(() => createInviteUrl(ORIGIN, invite)).toThrow(/255 bytes/);
   });
 });
 
