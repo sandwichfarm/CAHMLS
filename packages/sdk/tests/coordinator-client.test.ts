@@ -47,6 +47,36 @@ describe("ChatCoordinatorClient", () => {
   });
 
   describe("request shapes (public coordinator contract)", () => {
+    test("follows the exact bounded message continuation until the snapshot is exhausted", async () => {
+      const next = { groups: [{ gid: "gid", after: 1, before: 4 }], limit: 500 };
+      const first = { gid: "gid", cursor: 1, at: 1, msg_64: "a" };
+      const second = { gid: "gid", cursor: 2, at: 2, msg_64: "b" };
+      callTool.mockResolvedValueOnce(ok({ messages: [first], next }) as never);
+      callTool.mockResolvedValueOnce(ok({ messages: [second] }) as never);
+      await expect(client.fetchMessages("gid")).resolves.toEqual([first, second]);
+      expect(lastCall()[0]).toEqual({ name: "msg_fetch_many", arguments: next });
+    });
+
+    test("rejects a repeated continuation without repeating the request", async () => {
+      const next = { cursor: "opaque", limit: 10 };
+      callTool.mockResolvedValue(ok({ welcomes: [], next }) as never);
+      await expect(client.fetchWelcomes()).rejects.toThrow("repeating welcome_take continuation");
+      expect(callTool).toHaveBeenCalledTimes(2);
+    });
+
+    test("retires large acknowledgement batches before collecting the final read", async () => {
+      const consumed = Array.from({ length: 501 }, (_, i) => ({ kp_ref: String(i), at: 1 }));
+      const next = { cursor: "opaque", limit: 500 };
+      callTool.mockResolvedValueOnce(ok({ welcomes: [{ kp_ref: "already-retired" }] }) as never);
+      callTool.mockResolvedValueOnce(ok({ welcomes: [{ kp_ref: "first" }], next }) as never);
+      callTool.mockResolvedValueOnce(ok({ welcomes: [{ kp_ref: "second" }] }) as never);
+      await expect(client.fetchWelcomes(consumed)).resolves.toEqual([{ kp_ref: "first" }, { kp_ref: "second" }]);
+      expect(callTool.mock.calls.map(([request]) => request.arguments)).toEqual([
+        { consumed: consumed.slice(0, 500), limit: 1 },
+        { consumed: consumed.slice(500), limit: 500 },
+        next,
+      ]);
+    });
     test("publishKeyPackage sends kp_publish on the identity channel", async () => {
       await expect(client.publishKeyPackage("ref", "kp64")).resolves.toBeUndefined();
 
@@ -59,7 +89,7 @@ describe("ChatCoordinatorClient", () => {
 
       await expect(client.listOwnKeyPackageRefs()).resolves.toEqual(["one", "two"]);
 
-      expect(lastCall()[0]).toEqual({ name: "kp_list", arguments: {} });
+      expect(lastCall()[0]).toEqual({ name: "kp_list", arguments: { limit: 500 } });
       expect(clientNames()).toEqual(["CvmMlsDeliveryServiceClient"]);
     });
 
@@ -80,13 +110,13 @@ describe("ChatCoordinatorClient", () => {
       callTool.mockResolvedValue(ok({ welcomes }) as never);
 
       await expect(client.fetchWelcomes()).resolves.toEqual(welcomes);
-      expect(lastCall()[0]).toEqual({ name: "welcome_take", arguments: {} });
+      expect(lastCall()[0]).toEqual({ name: "welcome_take", arguments: { limit: 500 } });
 
       await client.fetchWelcomes([]);
-      expect(lastCall()[0]).toEqual({ name: "welcome_take", arguments: {} });
+      expect(lastCall()[0]).toEqual({ name: "welcome_take", arguments: { limit: 500 } });
 
       await client.fetchWelcomes([{ kp_ref: "r", at: 1 }]);
-      expect(lastCall()[0]).toEqual({ name: "welcome_take", arguments: { consumed: [{ kp_ref: "r", at: 1 }] } });
+      expect(lastCall()[0]).toEqual({ name: "welcome_take", arguments: { limit: 500, consumed: [{ kp_ref: "r", at: 1 }] } });
       expect(new Set(clientNames())).toEqual(new Set(["CvmMlsDeliveryServiceClient"]));
     });
 
@@ -100,15 +130,15 @@ describe("ChatCoordinatorClient", () => {
       }) as never);
 
       await expect(client.fetchJoinRequests("gid")).resolves.toEqual([{ gid: "gid", pk: "a", kp_ref: "r1", at: 1 }]);
-      expect(lastCall()[0]).toEqual({ name: "join_request_take_many", arguments: { groups: [{ gid: "gid" }] } });
+      expect(lastCall()[0]).toEqual({ name: "join_request_take_many", arguments: { limit: 500, groups: [{ gid: "gid" }] } });
 
       await client.fetchJoinRequests("gid", []);
-      expect(lastCall()[0]).toEqual({ name: "join_request_take_many", arguments: { groups: [{ gid: "gid" }] } });
+      expect(lastCall()[0]).toEqual({ name: "join_request_take_many", arguments: { limit: 500, groups: [{ gid: "gid" }] } });
 
       await client.fetchJoinRequests("gid", [{ pk: "a", at: 1 }]);
       expect(lastCall()[0]).toEqual({
         name: "join_request_take_many",
-        arguments: { groups: [{ gid: "gid" }], consumed: [{ gid: "gid", pk: "a", at: 1 }] },
+        arguments: { limit: 500, groups: [{ gid: "gid" }], consumed: [{ gid: "gid", pk: "a", at: 1 }] },
       });
       expect(new Set(clientNames())).toEqual(new Set(["CvmMlsDeliveryServiceClientEphemeral"]));
     });
@@ -148,13 +178,13 @@ describe("ChatCoordinatorClient", () => {
       callTool.mockResolvedValue(ok({ messages }) as never);
 
       await expect(client.fetchMessages("gid")).resolves.toEqual(messages);
-      expect(lastCall()[0]).toEqual({ name: "msg_fetch_many", arguments: { groups: [{ gid: "gid" }] } });
+      expect(lastCall()[0]).toEqual({ name: "msg_fetch_many", arguments: { limit: 500, groups: [{ gid: "gid" }] } });
 
       await client.fetchMessages("gid", 0);
-      expect(lastCall()[0]).toEqual({ name: "msg_fetch_many", arguments: { groups: [{ gid: "gid" }] } });
+      expect(lastCall()[0]).toEqual({ name: "msg_fetch_many", arguments: { limit: 500, groups: [{ gid: "gid" }] } });
 
       await client.fetchMessages("gid", 5);
-      expect(lastCall()[0]).toEqual({ name: "msg_fetch_many", arguments: { groups: [{ gid: "gid", after: 5 }] } });
+      expect(lastCall()[0]).toEqual({ name: "msg_fetch_many", arguments: { limit: 500, groups: [{ gid: "gid", after: 5 }] } });
     });
 
     test("every request carries the timeout, abort signal and progress reset", async () => {

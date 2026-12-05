@@ -38,6 +38,16 @@ export interface RemoteJoinRequest {
   invite_token?: string;
 }
 
+type ReadRecords = {
+  keyPackages: { kp_ref: string };
+  welcomes: RemoteWelcome;
+  requests: RemoteJoinRequest;
+  messages: RemoteGroupMessage;
+};
+
+const READ_PAGE_LIMIT = 500;
+const ACK_BATCH_SIZE = 500;
+
 /** Operations used by a room session, regardless of whether the coordinator
  * is reached over Nostr or through the same-tab host control plane. */
 export interface ChatCoordinatorOperations {
@@ -124,11 +134,7 @@ export class ChatCoordinatorClient implements ChatCoordinatorOperations {
   }
 
   async listOwnKeyPackageRefs(): Promise<string[]> {
-    const { keyPackages } = await this.call<{ keyPackages: Array<{ kp_ref: string }> }>(
-      "stable",
-      "kp_list",
-      {},
-    );
+    const keyPackages = await this.readPages("stable", "kp_list", "keyPackages", {});
     return keyPackages.map(({ kp_ref }) => kp_ref);
   }
 
@@ -141,24 +147,16 @@ export class ChatCoordinatorClient implements ChatCoordinatorOperations {
   }
 
   async fetchWelcomes(consumed?: Array<{ kp_ref: string; at: number }>): Promise<RemoteWelcome[]> {
-    return (await this.call<{ welcomes: RemoteWelcome[] }>("stable", "welcome_take", {
-      ...(consumed?.length ? { consumed } : {}),
-    })).welcomes;
+    return this.readPages("stable", "welcome_take", "welcomes", {}, consumed);
   }
 
   async fetchJoinRequests(
     groupId: string,
     consumed?: Array<{ pk: string; at: number }>,
   ): Promise<RemoteJoinRequest[]> {
-    const { requests } = await this.call<{ requests: RemoteJoinRequest[] }>(
-      "ephemeral",
-      "join_request_take_many",
-      {
-        groups: [{ gid: groupId }],
-        ...(consumed?.length
-          ? { consumed: consumed.map((request) => ({ gid: groupId, ...request })) }
-          : {}),
-      },
+    const requests = await this.readPages(
+      "ephemeral", "join_request_take_many", "requests", { groups: [{ gid: groupId }] },
+      consumed?.map((request) => ({ gid: groupId, ...request })),
     );
     return requests.filter((request) => request.gid === groupId);
   }
@@ -176,12 +174,45 @@ export class ChatCoordinatorClient implements ChatCoordinatorOperations {
   }
 
   async fetchMessages(groupId: string, after?: number): Promise<RemoteGroupMessage[]> {
-    return (await this.call<{ messages: RemoteGroupMessage[] }>("ephemeral", "msg_fetch_many", {
+    return this.readPages("ephemeral", "msg_fetch_many", "messages", {
       groups: [{
         gid: groupId,
         ...(after ? { after } : {}),
       }],
-    })).messages;
+    });
+  }
+
+  /** Drain one finite Cordn snapshot. Legacy servers return it all in the first response. */
+  private async readPages<K extends keyof ReadRecords>(
+    kind: CoordinatorTransportKind,
+    method: string,
+    field: K,
+    input: Record<string, unknown>,
+    consumed: readonly unknown[] = [],
+  ): Promise<ReadRecords[K][]> {
+    let request: Record<string, unknown> = { ...input, limit: READ_PAGE_LIMIT };
+    for (let offset = 0; offset < consumed.length; offset += ACK_BATCH_SIZE) {
+      const batch = consumed.slice(offset, offset + ACK_BATCH_SIZE);
+      if (offset + ACK_BATCH_SIZE < consumed.length) {
+        // Retire earlier batches before taking the snapshot used for the result.
+        await this.call(kind, method, { ...input, consumed: batch, limit: 1 });
+      } else {
+        request.consumed = batch;
+      }
+    }
+
+    type Page = Record<K, ReadRecords[K][]> & { next?: Record<string, unknown> };
+    const items: ReadRecords[K][] = [];
+    const seen = new Set<string>();
+    for (;;) {
+      const key = JSON.stringify(request);
+      if (seen.has(key)) throw new Error(`Coordinator returned a repeating ${method} continuation`);
+      seen.add(key);
+      const page = await this.call<Page>(kind, method, request);
+      for (const item of page[field]) items.push(item);
+      if (!page.next) return items;
+      request = page.next;
+    }
   }
 
   private async ensureConnected(kind: CoordinatorTransportKind): Promise<void> {
