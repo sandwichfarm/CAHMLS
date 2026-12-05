@@ -10,9 +10,17 @@ for (const [key, method] of Object.entries(upstream.COORDINATOR_METHODS)) {
 }
 
 function compareFields(expected, actual, path) {
-  if (expected.type !== actual?.type) {
+  if (!actual || expected.type !== actual.type) {
     differences.push(`${path}: expected ${expected.type}, found ${actual?.type ?? "missing"}`);
     return;
+  }
+  for (const bound of ["minimum", "maximum", "exclusiveMinimum", "exclusiveMaximum", "minLength", "maxLength", "minItems", "maxItems"]) {
+    if (expected[bound] !== actual[bound]) differences.push(`${path}: ${bound} differs`);
+  }
+  const required = new Set(expected.required);
+  const localRequired = new Set(actual.required);
+  for (const key of new Set([...required, ...localRequired])) {
+    if (required.has(key) !== localRequired.has(key)) differences.push(`${path}.${key}: required status differs`);
   }
   for (const [key, field] of Object.entries(expected.properties ?? {})) {
     compareFields(field, actual.properties?.[key], `${path}.${key}`);
