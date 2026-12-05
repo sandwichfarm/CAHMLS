@@ -5,7 +5,7 @@ repo_root="$(git rev-parse --show-toplevel)"
 cd "$repo_root"
 
 upstream_url="${CORDN_UPSTREAM_URL:-https://github.com/Cordn-msg/cordn.git}"
-upstream_commit="${CORDN_UPSTREAM_COMMIT:-69a40f5003a6dffef183e1e2b8d5d0038de98b1a}"
+upstream_commit="${CORDN_UPSTREAM_COMMIT:-4754fb63f5f52bb0b7c363dfe823871a7dbc6479}"
 upstream_dir="$(mktemp -d /tmp/cordn-upstream-interop-XXXXXX)"
 
 cleanup() {
@@ -30,4 +30,5 @@ fi
 
 pnpm --dir "$upstream_dir" install --frozen-lockfile
 CORDN_UPSTREAM_CLI_SESSION="$upstream_dir/packages/cli/src/session.ts" \
+  CORDN_UPSTREAM_COORDINATOR_CLIENT="$upstream_dir/packages/cli/src/coordinatorClient.ts" \
   pnpm --filter @cahmls/sdk exec vitest run tests/cordn-upstream-interop.test.ts --reporter=dot

@@ -1,6 +1,6 @@
 /* @vitest-environment node */
 
-import { afterEach, describe, expect, test } from "vitest";
+import { afterEach, describe, expect, test, vi } from "vitest";
 
 import { ChatCoordinatorClient } from "../src/client/coordinator-client.js";
 import {
@@ -71,6 +71,33 @@ describe("pinned upstream Cordn CLI interoperability", () => {
     await relay?.close();
     relay = null;
   });
+
+  upstreamInteropTest("the Cordn client follows a bounded read over the relay", async () => {
+    const path = process.env.CORDN_UPSTREAM_COORDINATOR_CLIENT;
+    if (!path) throw new Error("Missing pinned upstream coordinator client");
+    const { cordnClient } = await import(path);
+    relay = await startMockRelay();
+    const coordinatorKeys = KeyManager.generate();
+    running = await transportFactory.create(coordinatorKeys.getSecretKeyBytes(), [relay.url], { announce: false, maxUsers: 64 }, false);
+    for (const groupId of ["alpha", "beta"]) {
+      running.coordinator.postGroupMessage({
+        groupId, opaqueMessage: Uint8Array.of(1), ephemeralSenderPubkey: coordinatorKeys.identity.publicKeyHex,
+      });
+    }
+    const reads = vi.spyOn(running.adapter, "fetchManyGroupMessages");
+    const upstream = new cordnClient({
+      signer: new BrowserNostrSigner(KeyManager.generate().getSecretKeyBytes()),
+      serverPubkey: coordinatorKeys.identity.publicKeyHex,
+      relays: [relay.url],
+    });
+    try {
+      const { messages } = await upstream.FetchManyGroupMessages({ groups: [{ gid: "alpha" }, { gid: "beta" }], limit: 1 });
+      expect(messages.map((message: { gid: string }) => message.gid)).toEqual(["alpha", "beta"]);
+      expect(reads).toHaveBeenCalledTimes(2);
+    } finally {
+      await upstream.disconnect();
+    }
+  }, 30_000);
 
   upstreamInteropTest(
     "joins a CAHMLS coordinator room and exchanges encrypted messages",
