@@ -1,3 +1,5 @@
+import { createRoomNavigationUrl, parseInviteUrl } from "@cahmls/sdk/client";
+
 export const WORKSPACE_INTENT_STATE_KEY = "cahmlsWorkspaceIntent";
 
 export interface WorkspaceHistoryState extends Record<string, unknown> {
@@ -11,8 +13,12 @@ export interface WorkspaceHistoryState extends Record<string, unknown> {
  */
 export function workspaceIntentFromHref(href: string, shellOrigin: string): string | null {
   const target = new URL(href, shellOrigin);
-  if (!isChatRoomPath(target.pathname)) return null;
-  return new URL(`${target.pathname}${target.search}${target.hash}`, shellOrigin).href;
+  if (target.protocol !== "http:" && target.protocol !== "https:") return null;
+  if (isChatRoomPath(target.pathname)) {
+    return new URL(`${target.pathname}${target.search}${target.hash}`, shellOrigin).href;
+  }
+  const invite = parseInviteUrl(target.href);
+  return invite ? createRoomNavigationUrl(shellOrigin, invite) : null;
 }
 
 export function initialWorkspaceIntent(
