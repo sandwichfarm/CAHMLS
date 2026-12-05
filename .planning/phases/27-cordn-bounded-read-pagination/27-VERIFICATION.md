@@ -1,28 +1,25 @@
 ---
 phase: 27-cordn-bounded-read-pagination
-verified: 2026-12-05T13:37:33Z
-status: gaps_found
-score: 5/6 must-haves verified
+verified: 2026-12-05T13:53:14Z
+status: passed
+score: 6/6 must-haves verified
 behavior_unverified: 0
 overrides_applied: 0
-gaps:
-  - truth: "Live parity, pinned upstream interop, complete storage/conformance coverage, and all repository gates pass in a PR containing only issue #20 pagination work."
-    status: partial
-    reason: "The implementation evidence, live parity, pinned interop, focused SDK tests, and an initial 100/100 Chromium run pass. A supplementary Chromium run is still in flight, the final full gate set has not yet been recorded against the final commit, and no separate issue #20 PR exists yet."
-    artifacts:
-      - path: ".planning/phases/27-cordn-bounded-read-pagination/27-VERIFICATION.md"
-        issue: "Release/PR evidence is incomplete at verification time."
-    missing:
-      - "Finish and record the supplementary Chromium run and remaining final repository gates."
-      - "Push and open the isolated issue #20 pagination pull request, then record its URL and CI result."
+re_verification:
+  previous_status: gaps_found
+  previous_score: 5/6
+  gaps_closed:
+    - "Required GitHub CI checks on issue #20 PR #21 now pass."
+  gaps_remaining: []
+  regressions: []
 ---
 
 # Phase 27: Cordn Bounded Read Pagination Verification Report
 
 **Phase Goal:** CAHMLS's four coordinator read methods provide Cordn-compatible bounded, snapshot-stable, deletion-safe pages while preserving legacy unbounded clients and both storage modes.
-**Verified:** 2026-12-05T13:37:33Z
-**Status:** gaps_found
-**Re-verification:** No — initial verification
+**Verified:** 2026-12-05T13:53:14Z
+**Status:** passed
+**Re-verification:** Yes — after release-gate closure
 
 ## Goal Achievement
 
@@ -35,9 +32,9 @@ gaps:
 | 3 | Opaque keyset continuations survive consumption/deletion and persisted snapshots restore safe insertion sequences from both current and legacy data. | ✓ VERIFIED | Monotonic, non-wire sequence metadata drives storage iterators; restore validates duplicate/invalid values and advances beyond both stored records and persisted `nextSequence`. Memory and browser-storage tests passed. |
 | 4 | Acks occur only before the first page, can be safely split, and never widen or recapture a continuation snapshot. | ✓ VERIFIED | Contract refinements reject acknowledgements on a continuation; handlers consume before capturing bounds; the remote client splits batches before its final first-page call. Focused handler/client tests passed. |
 | 5 | Remote clients follow server-authored pages, reject repeated continuations, and accept legacy responses; same-tab clients retain complete reads. | ✓ VERIFIED | `ChatCoordinatorClient.readPages` echoes `next` verbatim and rejects a repeated serialized request; its callers aggregate pages while local coordinator calls remain complete. Focused client suites passed. |
-| 6 | Live parity, pinned upstream interop, complete storage/conformance coverage, and all repository gates pass in a PR containing only issue #20 pagination work. | ✗ FAILED | `check:upstream` and pinned interop are green, as are 351 independent focused SDK tests and an initial 100/100 Chromium run. The supplementary browser run, final gate record, and isolated PR are still outstanding. |
+| 6 | Live parity, pinned upstream interop, complete storage/conformance coverage, and all repository gates pass in a PR containing only issue #20 pagination work. | ✓ VERIFIED | Final local gates are green, including two 100/100 Chromium runs; PR [#21](https://github.com/sandwichfarm/CAHMLS/pull/21) at `7f8cc93ed2812b6c2bf8005d22b7b445b4810f68` has two successful required CI jobs. |
 
-**Score:** 5/6 truths verified (0 present, behavior-unverified)
+**Score:** 6/6 truths verified (0 present, behavior-unverified)
 
 ## Required Artifacts
 
@@ -73,7 +70,9 @@ gaps:
 | Live Cordn contract parity | `pnpm check:upstream` | 11 methods and 12 schemas matched at pinned Cordn commit | ✓ PASS |
 | Pinned upstream transport interop | `pnpm test:upstream-interop` | 1 file, 4 admission/invitation/encrypted-message scenarios passed | ✓ PASS |
 | Browser regression suite | `pnpm test:e2e --workers=3` | Initial complete run: 100 passed | ✓ PASS |
-| Supplementary browser regression suite | Existing in-flight `pnpm test:e2e --workers=3 --output=/tmp/cahmls-p27-final-pw-results` | Not complete at verification time | ? PENDING |
+| Supplementary browser regression suite | `pnpm test:e2e --workers=3 --output=/tmp/cahmls-p27-final-pw-results` | 100 passed (7.9m) | ✓ PASS |
+| Push CI | [run 47526177904](https://github.com/sandwichfarm/CAHMLS/actions/runs/47526177904/job/145693118545) | `lint-unit-build-e2e` completed successfully | ✓ PASS |
+| Pull-request CI | [run 47526187173](https://github.com/sandwichfarm/CAHMLS/actions/runs/47526187173/job/145693148527) | `lint-unit-build-e2e` completed successfully | ✓ PASS |
 
 ## Probe Execution
 
@@ -89,7 +88,7 @@ Step 7c: SKIPPED — Phase plans declare no probe script, and no conventional `s
 | PAG-04 | 27-01, 27-02 | Keyset continuations tolerate deletion. | ✓ SATISFIED | Monotonic sequences and deletion/continuation tests. |
 | PAG-05 | 27-02, 27-03 | First-page-only idempotent acknowledgements and client paging. | ✓ SATISFIED | Contract refinements, handler paths, and client batch/loop tests. |
 | PAG-06 | 27-01, 27-02 | Current and legacy persistent snapshots retain safe sequences. | ✓ SATISFIED | Memory and browser persistence/restart coverage. |
-| PAG-07 | 27-03 | Live parity, interop, complete gates, and an isolated issue #20 PR. | ✗ BLOCKED | No PR is open yet; final supplementary/full gate evidence remains incomplete. |
+| PAG-07 | 27-03 | Live parity, interop, complete gates, and an isolated issue #20 PR. | ✓ SATISFIED | PR #21 contains the audited head, local final gates are green, and both required CI jobs completed successfully. |
 
 No Phase 27 requirement is orphaned: PAG-01 through PAG-07 are all claimed by one or more phase plans.
 
@@ -101,11 +100,11 @@ No Phase 27 requirement is orphaned: PAG-01 through PAG-07 are all claimed by on
 
 No pagination stub, hardcoded-empty response, unwired handler, or new unreferenced debt marker was found in the phase artifacts.
 
-## Gaps Summary
+## Verification Conclusion
 
-The implementation itself meets PAG-01 through PAG-06 and has direct behavioral evidence. PAG-07 remains a release blocker, not an implementation defect: finish the supplementary browser run and final repository-gate record, then push and open the isolated issue #20 pagination PR and record its checks. Until those facts exist, the roadmap's fifth success criterion is not achieved.
+All six observable truths are verified. The audited implementation revision is `7f8cc93ed2812b6c2bf8005d22b7b445b4810f68` on isolated issue #20 PR #21; both required CI jobs and all recorded local gates pass.
 
 ---
 
-_Verified: 2026-12-05T13:37:33Z_
+_Verified: 2026-12-05T13:53:14Z_
 _Verifier: the agent (gsd-verifier)_

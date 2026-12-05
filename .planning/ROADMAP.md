@@ -285,9 +285,9 @@ Plans:
 
 **Plans**: 3 plans
 
-- [ ] 27-01-PLAN.md — Add snapshot-safe insertion sequences and deletion-safe iteration to both storage modes.
-- [ ] 27-02-PLAN.md — Implement all four bounded wire handlers, count/byte page bounds, continuations, acknowledgements, and filters.
-- [ ] 27-03-PLAN.md — Add transport-client paging coverage, restore live parity/current interop, and deliver issue #20.
+- [x] 27-01-PLAN.md — Add snapshot-safe insertion sequences and deletion-safe iteration to both storage modes.
+- [x] 27-02-PLAN.md — Implement all four bounded wire handlers, count/byte page bounds, continuations, acknowledgements, and filters.
+- [x] 27-03-PLAN.md — Add transport-client paging coverage, restore live parity/current interop, and deliver issue #20.
 
 **UI hint**: no
 
@@ -307,4 +307,4 @@ Plans:
 | 24. SDK Extraction | 1/1 | Complete | 2026-11-05 |
 | 25. JSR SDK Publication | 1/2 | Awaiting CI and publication | - |
 | 26. Cordn Bech32 Group References | 0/2 | Planned | - |
-| 27. Cordn Bounded Read Pagination | 0/3 | Planned | - |
+| 27. Cordn Bounded Read Pagination | 3/3 | Verified in [PR #21](https://github.com/sandwichfarm/CAHMLS/pull/21) | 2026-12-05 |

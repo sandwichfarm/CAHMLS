@@ -219,13 +219,13 @@
 | GRREF-04 | Phase 26 | Pending |
 | GRREF-05 | Phase 26 | Pending |
 | GRREF-06 | Phase 26 | Pending |
-| PAG-01 | Phase 27 | Pending |
-| PAG-02 | Phase 27 | Pending |
-| PAG-03 | Phase 27 | Pending |
-| PAG-04 | Phase 27 | Pending |
-| PAG-05 | Phase 27 | Pending |
-| PAG-06 | Phase 27 | Pending |
-| PAG-07 | Phase 27 | Pending |
+| PAG-01 | Phase 27 | Complete |
+| PAG-02 | Phase 27 | Complete |
+| PAG-03 | Phase 27 | Complete |
+| PAG-04 | Phase 27 | Complete |
+| PAG-05 | Phase 27 | Complete |
+| PAG-06 | Phase 27 | Complete |
+| PAG-07 | Phase 27 | Complete |
 
 **Coverage:**
 
