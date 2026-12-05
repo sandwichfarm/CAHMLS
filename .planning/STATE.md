@@ -4,15 +4,15 @@ milestone: v1.1
 milestone_name: Quality of Life & Polish
 current_phase: 27
 current_phase_name: Cordn Bounded Read Pagination
-status: "Independent verification"
-stopped_at: Pagination implemented on the issue 20 feature branch
+status: "Verified and submitted for review"
+stopped_at: Coordinator pagination PR 21 is open
 last_updated: "2026-12-05"
 last_activity: 2026-12-05
 progress:
   total_phases: 12
-  completed_phases: 7
+  completed_phases: 8
   total_plans: 28
-  completed_plans: 24
+  completed_plans: 27
 last_activity_desc: Checked current Cordn contracts and real relay pagination
 ---
 
@@ -27,7 +27,7 @@ See: .planning/PROJECT.md (updated 2026-08-02)
 
 ## Current Position
 
-Phase 27 implements the four Cordn bounded reads and their storage and client requirements. Its separate branch is `feat/cordn-pagination`. [Issue #20](https://github.com/sandwichfarm/CAHMLS/issues/20)
+Phase 27 implements the four Cordn bounded reads and their storage and client requirements. Its branch `feat/cordn-pagination` is open against `master`. [PR #21](https://github.com/sandwichfarm/CAHMLS/pull/21) [Issue #20](https://github.com/sandwichfarm/CAHMLS/issues/20)
 
 ## Earlier delivery notes (2026-11-13)
 

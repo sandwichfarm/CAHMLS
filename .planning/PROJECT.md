@@ -26,9 +26,10 @@ A single browser tab acts as a fully functional, self-sovereign Cordn coordinato
 - ✓ Anonymous identities and their authorized room memberships survive reloads without duplicating rooms — Phase 15
 - ✓ Anonymous users can deliberately rotate identity with clear consequences and confirmation — Phase 15
 
+- ✓ Current Cordn clients can page coordinator reads and resume a stable snapshot across storage reloads (Phase 27).
+
 ### Active
 
-- [ ] Support bounded coordinator reads with stable continuations for current Cordn clients (Phase 27).
 - [ ] Publish the framework-free SDK as `@sandwich/cahmls` on JSR through a GitHub Actions workflow after successful CI (Phase 25).
 
 - [ ] Room navigation exposes contextual leave actions and per-room unread counts
