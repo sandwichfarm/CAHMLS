@@ -4,6 +4,7 @@ import type {
   FetchManyGroupMessagesInput,
   FetchManyPendingJoinRequestsInput,
   FetchGroupMessagesInput,
+  IterateGroupMessagesInput,
   GroupMessageRecord,
   GroupRoutingRecord,
   JoinRequestRecord,
@@ -442,6 +443,25 @@ export class InMemoryCoordinatorStorage implements CoordinatorStorage {
     }
 
     return filtered.filter((record) => record.cursor > afterCursor);
+  }
+
+  *iterateGroupMessages(
+    input: IterateGroupMessagesInput,
+  ): Iterable<GroupMessageRecord> {
+    this.assertGroupAvailable(input.groupId);
+    const afterCursor = input.afterCursor ?? 0;
+    const beforeCursor = input.beforeCursor ?? Number.POSITIVE_INFINITY;
+    const sinceEpoch = input.sinceEpoch;
+
+    for (const record of this.groups.get(input.groupId)?.messages ?? []) {
+      if (
+        record.cursor > afterCursor
+        && record.cursor < beforeCursor
+        && (sinceEpoch === undefined || sinceEpoch === 0n || record.epoch >= sinceEpoch)
+      ) {
+        yield record;
+      }
+    }
   }
 
   fetchManyGroupMessages(

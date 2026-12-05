@@ -3,6 +3,7 @@ import type {
   FetchManyGroupMessagesInput,
   FetchManyPendingJoinRequestsInput,
   FetchGroupMessagesInput,
+  IterateGroupMessagesInput,
   GroupMessageRecord,
   GroupRoutingRecord,
   JoinRequestRecord,
@@ -341,6 +342,12 @@ export class Coordinator {
 
   fetchGroupMessages(input: FetchGroupMessagesInput): GroupMessageRecord[] {
     return this.storage.fetchGroupMessages(input);
+  }
+
+  iterateGroupMessages(
+    input: IterateGroupMessagesInput,
+  ): Iterable<GroupMessageRecord> {
+    return this.storage.iterateGroupMessages(input);
   }
 
   fetchManyGroupMessages(

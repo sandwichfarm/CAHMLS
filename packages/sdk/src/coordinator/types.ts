@@ -92,6 +92,12 @@ export interface FetchGroupMessagesInput {
   sinceEpoch?: bigint;
 }
 
+/** Read-only bounds for a finite server-owned message snapshot. */
+export interface IterateGroupMessagesInput extends FetchGroupMessagesInput {
+  /** Exclusive upper cursor captured by the first bounded read. */
+  beforeCursor?: number;
+}
+
 export type SubscribeGroupMessagesInput = FetchGroupMessagesInput;
 
 export interface FetchManyGroupMessagesInput {

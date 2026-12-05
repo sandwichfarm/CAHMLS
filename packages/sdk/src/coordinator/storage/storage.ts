@@ -4,6 +4,7 @@ import type {
   FetchManyGroupMessagesInput,
   FetchManyPendingJoinRequestsInput,
   FetchGroupMessagesInput,
+  IterateGroupMessagesInput,
   GroupMessageRecord,
   GroupRoutingRecord,
   JoinRequestRecord,
@@ -147,6 +148,10 @@ export interface CoordinatorStorage {
    * cursor previously returned for that same group.
    */
   fetchGroupMessages(input: FetchGroupMessagesInput): GroupMessageRecord[];
+  /** Lazily read a finite cursor range without changing record state. */
+  iterateGroupMessages(
+    input: IterateGroupMessagesInput,
+  ): Iterable<GroupMessageRecord>;
   /**
    * Fetch messages for multiple groups while preserving independent per-group
    * cursor semantics. Results must be ordered by input group order, then cursor

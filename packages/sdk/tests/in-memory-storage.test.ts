@@ -479,21 +479,23 @@ describe("group messages", () => {
     ]);
   });
 
-  test("iterates a finite message snapshot after an emitted record is gone", () => {
+  test("iterates a finite message snapshot without post-snapshot inserts", () => {
     const storage = new InMemoryCoordinatorStorage();
     appendMessage(storage, "group-a", Uint8Array.of(1));
     appendMessage(storage, "group-a", Uint8Array.of(2));
     appendMessage(storage, "group-b", Uint8Array.of(3));
 
-    const first = [...storage.iterateGroupMessages({
+    expect([...storage.iterateGroupMessages({
       groupId: "group-a",
       beforeCursor: 3,
-    })].at(0)!;
-    expect(first.cursor).toBe(1);
+    })].map((record) => record.cursor)).toEqual([1, 2]);
 
-    storage.deleteGroup("group-a");
-    appendMessage(storage, "group-b", Uint8Array.of(4));
-
+    appendMessage(storage, "group-a", Uint8Array.of(4));
+    expect([...storage.iterateGroupMessages({
+      groupId: "group-a",
+      afterCursor: 1,
+      beforeCursor: 3,
+    })].map((record) => record.cursor)).toEqual([2]);
     expect([...storage.iterateGroupMessages({
       groupId: "group-b",
       beforeCursor: 2,
