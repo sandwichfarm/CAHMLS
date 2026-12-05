@@ -51,6 +51,7 @@ import {
   subscribeGroupMessagesInputSchema,
   subscribeGroupMessagesOutputSchema,
   type FetchManyGroupMessagesOutput,
+  type FetchManyPendingJoinRequestsOutput,
   type FetchGroupMessagesOutput,
   type FetchPendingWelcomesOutput,
   type ListAvailableKeyPackagesOutput,
@@ -346,10 +347,14 @@ function decodeStorageCursor(
   initialBeforeSequence?: number,
 ): StoragePageCursor {
   if (cursor === undefined) {
-    if (initialBeforeSequence === undefined) {
+    const snapshot = initialBeforeSequence as number;
+    if (
+      !Number.isSafeInteger(snapshot) ||
+      snapshot <= 0
+    ) {
       throw new Error("Missing pagination snapshot");
     }
-    return { afterSequence: 0, beforeSequence: initialBeforeSequence };
+    return { afterSequence: 0, beforeSequence: snapshot };
   }
 
   const parts = cursor.split(":");
@@ -855,7 +860,10 @@ export class CoordinatorAdapter {
 
   fetchManyPendingJoinRequests(
     input: z.infer<typeof fetchManyPendingJoinRequestsInputSchema>,
-  ) {
+  ): {
+    content: never[];
+    structuredContent: FetchManyPendingJoinRequestsOutput;
+  } {
     // no extra available here; enforced in registration wrapper
     const requestedGroups = new Set(input.groups.map((group) => group.gid));
     if (input.consumed?.some((item) => !requestedGroups.has(item.gid))) {
@@ -910,8 +918,7 @@ export class CoordinatorAdapter {
     }));
 
     for (const group of groups) {
-      if (stopped || page.items.length >= input.limit) {
-        stopped = true;
+      if (stopped) {
         nextGroups.push({
           gid: group.gid,
           cursor: encodeStorageCursor(group.afterSequence, group.beforeSequence),
@@ -1043,8 +1050,7 @@ export class CoordinatorAdapter {
     }));
 
     for (const group of groups) {
-      if (stopped || page.items.length >= input.limit) {
-        stopped = true;
+      if (stopped) {
         nextGroups.push(group);
         continue;
       }

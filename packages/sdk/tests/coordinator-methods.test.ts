@@ -445,8 +445,36 @@ describe("key package tools", () => {
 
   test("kp_list rejects malformed canonical filters and continuation cursors without a limit", () => {
     expect(contracts.listAvailableKeyPackagesInputSchema.safeParse({ cursor: "1:2" }).success).toBe(false);
+    expect(() => harness().adapter.listAvailableKeyPackages({ search: ["npub1bad"] })).toThrow(
+      "Invalid pubkey reference",
+    );
     expect(() => harness().adapter.listAvailableKeyPackages({ search: ["nsec1secret"] })).toThrow(
       "Invalid pubkey reference",
+    );
+  });
+
+  test("kp_list validates opaque cursors, filters lazy records, and rejects missing iterator sequences", async () => {
+    const { adapter, coordinator, publish } = harness();
+    await publish(aliceKeys[0]!, alice);
+
+    expect(() => adapter.listAvailableKeyPackages({ limit: 1, cursor: "not-a-cursor" })).toThrow(
+      "Invalid pagination cursor",
+    );
+    expect(adapter.listAvailableKeyPackages({ search: [bob.pubkey], limit: 1 }).structuredContent).toEqual({
+      keyPackages: [],
+    });
+    expect(adapter.listAvailableKeyPackages({ search: [bob.pubkey] }).structuredContent).toEqual({
+      keyPackages: [],
+    });
+
+    vi.spyOn(coordinator, "getLastKeyPackageSequence").mockReturnValueOnce(Number.NaN);
+    expect(() => adapter.listAvailableKeyPackages({ limit: 1 })).toThrow("Missing pagination snapshot");
+    vi.spyOn(coordinator, "getLastKeyPackageSequence").mockReturnValueOnce(-1);
+    expect(() => adapter.listAvailableKeyPackages({ limit: 1 })).toThrow("Missing pagination snapshot");
+
+    vi.spyOn(coordinator, "iterateAllKeyPackages").mockReturnValue([{}, {}] as never);
+    expect(() => adapter.listAvailableKeyPackages({ limit: 1 })).toThrow(
+      "Storage record is missing its pagination sequence",
     );
   });
 
@@ -585,6 +613,18 @@ describe("welcome tools", () => {
 
     expect(page.welcomes.map((welcome) => welcome.kp_ref)).toEqual(["new"]);
     expect(page).not.toHaveProperty("next");
+  });
+
+  test("welcome_take continues a bounded snapshot without acknowledgement replay", () => {
+    const { adapter } = harness();
+    adapter.storeWelcome({ target_pk: bob.pubkey, kp_ref: "first", welcome_64 });
+    adapter.storeWelcome({ target_pk: bob.pubkey, kp_ref: "second", welcome_64 });
+
+    const first = adapter.fetchPendingWelcomes({ limit: 1 }, { _meta: { clientPubkey: bob.pubkey } }).structuredContent;
+    expect(first.next).toEqual({ cursor: expect.stringMatching(/^\d+:\d+$/), limit: 1 });
+    const final = adapter.fetchPendingWelcomes(first.next!, { _meta: { clientPubkey: bob.pubkey } }).structuredContent;
+    expect(final.welcomes.map((welcome) => welcome.kp_ref)).toEqual(["second"]);
+    expect(final).not.toHaveProperty("next");
   });
 
   test("welcome_take rejects acknowledgement and cursor combinations on continuations", () => {
@@ -730,11 +770,81 @@ describe("join request tools", () => {
       ],
       limit: 1,
     });
+    const second = adapter.fetchManyPendingJoinRequests(first.next!).structuredContent;
+    expect(second.requests.map((request) => request.gid)).toEqual(["a"]);
     expect(contracts.fetchManyPendingJoinRequestsInputSchema.safeParse({
       groups: [{ gid: "a", cursor: "1:2" }],
       consumed: [{ gid: "a", pk: alice.pubkey, at: 1 }],
       limit: 1,
     }).success).toBe(false);
+  });
+
+  test("join_request_take_many omits a terminal continuation after empty later groups", async () => {
+    const { adapter, publish } = harness();
+    await publish(aliceKeys[0]!, alice);
+    await adapter.storeJoinRequest({ gid: "a", kp_ref: aliceKeys[0]!.stored.reference }, extra);
+
+    const page = adapter.fetchManyPendingJoinRequests({
+      groups: [{ gid: "a" }, { gid: "empty" }],
+      limit: 1,
+    }).structuredContent;
+
+    expect(page.requests.map((request) => request.gid)).toEqual(["a"]);
+    expect(page).not.toHaveProperty("next");
+  });
+
+  test("join_request_take_many preserves an unvisited group after an exact prior-group page", async () => {
+    const { adapter, publish } = harness();
+    await publish(aliceKeys[0]!, alice);
+    await publish(bobKeys, bob);
+    await adapter.storeJoinRequest({ gid: "a", kp_ref: aliceKeys[0]!.stored.reference }, extra);
+    await adapter.storeJoinRequest(
+      { gid: "b", kp_ref: bobKeys.stored.reference },
+      { _meta: { clientPubkey: bob.pubkey } },
+    );
+
+    const page = adapter.fetchManyPendingJoinRequests({
+      groups: [{ gid: "a" }, { gid: "b" }],
+      limit: 1,
+    }).structuredContent;
+
+    expect(page.requests.map((request) => request.gid)).toEqual(["a"]);
+    expect(page.next).toEqual({
+      groups: [{ gid: "b", cursor: expect.stringMatching(/^0:\d+$/) }],
+      limit: 1,
+    });
+  });
+
+  test("join_request_take_many rejects cross-group acknowledgements before reading", () => {
+    const { adapter } = harness();
+
+    expect(() => adapter.fetchManyPendingJoinRequests({
+      groups: [{ gid: "requested" }],
+      consumed: [{ gid: "other", pk: alice.pubkey, at: 1 }],
+      limit: 1,
+    })).toThrow("Consumed join request belongs to an unrequested group");
+  });
+
+  test("join_request_take_many applies first-page acknowledgements per group", async () => {
+    const { adapter, publish } = harness();
+    await publish(aliceKeys[0]!, alice);
+    await publish(bobKeys, bob);
+    const acknowledged = await adapter.storeJoinRequest(
+      { gid: "a", kp_ref: aliceKeys[0]!.stored.reference },
+      extra,
+    );
+    await adapter.storeJoinRequest(
+      { gid: "a", kp_ref: bobKeys.stored.reference },
+      { _meta: { clientPubkey: bob.pubkey } },
+    );
+
+    const page = adapter.fetchManyPendingJoinRequests({
+      groups: [{ gid: "a" }],
+      consumed: [{ gid: "a", pk: alice.pubkey, at: acknowledged.structuredContent.at }],
+      limit: 1,
+    }).structuredContent;
+
+    expect(page.requests.map((request) => request.pk)).toEqual([bob.pubkey]);
   });
 });
 
@@ -883,6 +993,19 @@ describe("group message tools", () => {
     const final = adapter.fetchManyGroupMessages(first.next!).structuredContent;
     expect(final.messages.map((message) => message.msg_64)).toEqual([opaqueMessage(2)]);
     expect(final).not.toHaveProperty("next");
+  });
+
+  test("msg_fetch_many omits a terminal continuation after empty later groups", () => {
+    const { adapter } = harness();
+    adapter.postGroupMessage({ gid: "a", msg_64: opaqueMessage(1) }, extra);
+
+    const page = adapter.fetchManyGroupMessages({
+      groups: [{ gid: "a" }, { gid: "empty" }],
+      limit: 1,
+    }).structuredContent;
+
+    expect(page.messages.map((message) => message.gid)).toEqual(["a"]);
+    expect(page).not.toHaveProperty("next");
   });
 
   test("msg_fetch_many rejects duplicate groups and bounded snapshots without a limit", () => {

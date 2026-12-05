@@ -47,16 +47,16 @@ export const MAX_COORDINATOR_KEY_PACKAGE_BYTES = 64 * 1024;
 export const MAX_COORDINATOR_IDENTIFIER_CHARS = 256;
 export const MAX_COORDINATOR_SEARCH_PUBKEYS_PER_REQUEST = 500;
 
-const pageLimitSchema = z.number().int().positive().max(MAX_COORDINATOR_PAGE_LIMIT);
-const identifierSchema = z.string().min(1).max(MAX_COORDINATOR_IDENTIFIER_CHARS);
-const searchPubkeysSchema = z
+const pageLimitSchema: z.ZodNumber = z.number().int().positive().max(MAX_COORDINATOR_PAGE_LIMIT);
+const identifierSchema: z.ZodString = z.string().min(1).max(MAX_COORDINATOR_IDENTIFIER_CHARS);
+const searchPubkeysSchema: z.ZodArray<z.ZodString> = z
   .array(identifierSchema)
   .min(1)
   .max(MAX_COORDINATOR_SEARCH_PUBKEYS_PER_REQUEST);
-const cursorSchema = z.string().min(1).max(64);
-const maxBase64Chars = (bytes: number) => Math.ceil(bytes / 3) * 4;
-const boundedBase64Schema = (bytes: number) => z.string().min(1).max(maxBase64Chars(bytes));
-const hasUniqueGroups = (groups: readonly { gid: string }[]) =>
+const cursorSchema: z.ZodString = z.string().min(1).max(64);
+const maxBase64Chars = (bytes: number): number => Math.ceil(bytes / 3) * 4;
+const boundedBase64Schema = (bytes: number): z.ZodString => z.string().min(1).max(maxBase64Chars(bytes));
+const hasUniqueGroups = (groups: readonly { gid: string }[]): boolean =>
   new Set(groups.map((group) => group.gid)).size === groups.length;
 
 export const publishKeyPackageInputSchema: z.ZodObject<{
@@ -152,7 +152,11 @@ export const removeKeyPackagesOutputSchema: z.ZodObject<{
   kp_refs: z.array(z.string()),
 });
 
-export const listAvailableKeyPackagesInputSchema = z
+export const listAvailableKeyPackagesInputSchema: z.ZodObject<{
+  search: z.ZodOptional<z.ZodArray<z.ZodString>>;
+  cursor: z.ZodOptional<z.ZodString>;
+  limit: z.ZodOptional<z.ZodNumber>;
+}, z.core.$strip> = z
   .object({
     search: searchPubkeysSchema.optional(),
     cursor: cursorSchema.optional(),
@@ -162,7 +166,14 @@ export const listAvailableKeyPackagesInputSchema = z
     message: "cursor requires limit",
   });
 
-export const listAvailableKeyPackagesOutputSchema = z.object({
+export const listAvailableKeyPackagesOutputSchema: z.ZodObject<{
+  keyPackages: z.ZodArray<typeof availableKeyPackageSchema>;
+  next: z.ZodOptional<z.ZodObject<{
+    search: z.ZodOptional<z.ZodArray<z.ZodString>>;
+    cursor: z.ZodString;
+    limit: z.ZodNumber;
+  }, z.core.$strip>>;
+}, z.core.$strip> = z.object({
   keyPackages: z.array(availableKeyPackageSchema),
   next: z
     .object({
@@ -189,7 +200,7 @@ export const consumedWelcomeRefSchema: z.ZodObject<{
   kp_ref: z.ZodString;
   at: z.ZodNumber;
 }, z.core.$strip> = z.object({
-  kp_ref: z.string().min(1),
+  kp_ref: identifierSchema,
   at: z.number().int(),
 });
 
@@ -197,7 +208,7 @@ export const consumedJoinRequestRefSchema: z.ZodObject<{
   pk: z.ZodString;
   at: z.ZodNumber;
 }, z.core.$strip> = z.object({
-  pk: z.string().min(1),
+  pk: identifierSchema,
   at: z.number().int(),
 });
 
@@ -207,10 +218,14 @@ export const consumedJoinRequestWithGroupRefSchema: z.ZodObject<{
   gid: z.ZodString;
 }, z.core.$strip> =
   consumedJoinRequestRefSchema.extend({
-    gid: z.string().min(1),
+    gid: identifierSchema,
   });
 
-export const fetchPendingWelcomesInputSchema = z
+export const fetchPendingWelcomesInputSchema: z.ZodObject<{
+  consumed: z.ZodOptional<z.ZodArray<typeof consumedWelcomeRefSchema>>;
+  cursor: z.ZodOptional<z.ZodString>;
+  limit: z.ZodOptional<z.ZodNumber>;
+}, z.core.$strip> = z
   .object({
     consumed: z
       .array(consumedWelcomeRefSchema)
@@ -226,7 +241,13 @@ export const fetchPendingWelcomesInputSchema = z
     message: "consumed requires the first page",
   });
 
-export const fetchPendingWelcomesOutputSchema = z.object({
+export const fetchPendingWelcomesOutputSchema: z.ZodObject<{
+  welcomes: z.ZodArray<typeof pendingWelcomeSchema>;
+  next: z.ZodOptional<z.ZodObject<{
+    cursor: z.ZodString;
+    limit: z.ZodNumber;
+  }, z.core.$strip>>;
+}, z.core.$strip> = z.object({
   welcomes: z.array(pendingWelcomeSchema),
   next: z.object({ cursor: cursorSchema, limit: pageLimitSchema }).optional(),
 });
@@ -304,13 +325,19 @@ export const fetchManyPendingJoinRequestsGroupInputSchema: z.ZodObject<{
   cursor: cursorSchema.optional(),
 });
 
-const fetchManyPendingJoinRequestsGroupsSchema = z
+const fetchManyPendingJoinRequestsGroupsSchema: z.ZodArray<
+  typeof fetchManyPendingJoinRequestsGroupInputSchema
+> = z
   .array(fetchManyPendingJoinRequestsGroupInputSchema)
   .min(1)
   .max(MAX_COORDINATOR_GROUPS_PER_REQUEST)
   .refine(hasUniqueGroups, { message: "Duplicate group id" });
 
-export const fetchManyPendingJoinRequestsInputSchema = z
+export const fetchManyPendingJoinRequestsInputSchema: z.ZodObject<{
+  groups: typeof fetchManyPendingJoinRequestsGroupsSchema;
+  consumed: z.ZodOptional<z.ZodArray<typeof consumedJoinRequestWithGroupRefSchema>>;
+  limit: z.ZodOptional<z.ZodNumber>;
+}, z.core.$strip> = z
   .object({
     groups: fetchManyPendingJoinRequestsGroupsSchema,
     consumed: z
@@ -342,7 +369,13 @@ export const joinRequestWithGroupSchema: z.ZodObject<{
   gid: z.string(),
 });
 
-export const fetchManyPendingJoinRequestsOutputSchema = z.object({
+export const fetchManyPendingJoinRequestsOutputSchema: z.ZodObject<{
+  requests: z.ZodArray<typeof joinRequestWithGroupSchema>;
+  next: z.ZodOptional<z.ZodObject<{
+    groups: typeof fetchManyPendingJoinRequestsGroupsSchema;
+    limit: z.ZodNumber;
+  }, z.core.$strip>>;
+}, z.core.$strip> = z.object({
   requests: z.array(joinRequestWithGroupSchema),
   next: z
     .object({
@@ -406,12 +439,20 @@ export const fetchGroupMessagesOutputSchema: z.ZodObject<{
   messages: z.array(groupMessageSchema),
 });
 
-const fetchGroupMessagesPageInputSchema = fetchGroupMessagesInputSchema.extend({
+const fetchGroupMessagesPageInputSchema: z.ZodObject<{
+  gid: z.ZodString;
+  after: z.ZodOptional<z.ZodNumber>;
+  since_epoch: z.ZodOptional<z.ZodString>;
+  before: z.ZodOptional<z.ZodNumber>;
+}, z.core.$strip> = fetchGroupMessagesInputSchema.extend({
   /** Exclusive upper cursor captured by the first page of a bounded read. */
   before: z.number().int().positive().optional(),
 });
 
-export const fetchManyGroupMessagesInputSchema = z
+export const fetchManyGroupMessagesInputSchema: z.ZodObject<{
+  groups: z.ZodArray<typeof fetchGroupMessagesPageInputSchema>;
+  limit: z.ZodOptional<z.ZodNumber>;
+}, z.core.$strip> = z
   .object({
     groups: z
       .array(fetchGroupMessagesPageInputSchema)
@@ -427,7 +468,10 @@ export const fetchManyGroupMessagesInputSchema = z
     { message: "before requires limit" },
   );
 
-export const fetchManyGroupMessagesOutputSchema = fetchGroupMessagesOutputSchema.extend({
+export const fetchManyGroupMessagesOutputSchema: z.ZodObject<{
+  messages: z.ZodArray<typeof groupMessageSchema>;
+  next: z.ZodOptional<typeof fetchManyGroupMessagesInputSchema>;
+}, z.core.$strip> = fetchGroupMessagesOutputSchema.extend({
   next: fetchManyGroupMessagesInputSchema.optional(),
 });
 
@@ -439,7 +483,9 @@ export const subscribeGroupMessagesOutputSchema: z.ZodObject<{
   subscribed: z.literal(true),
 });
 
-export const subscribeManyGroupMessagesInputSchema = z.object({
+export const subscribeManyGroupMessagesInputSchema: z.ZodObject<{
+  groups: z.ZodArray<typeof fetchGroupMessagesInputSchema>;
+}, z.core.$strip> = z.object({
   groups: z
     .array(fetchGroupMessagesInputSchema)
     .min(1)
