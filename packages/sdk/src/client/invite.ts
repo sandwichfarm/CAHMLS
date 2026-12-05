@@ -254,15 +254,21 @@ function createGroupReferenceUrl(
   origin: string,
   invite: ChatInvite,
   relayUrls: readonly string[],
+  allowLegacyGroupId = false,
 ): string {
   const shellOrigin = requireHttpOrigin(origin);
+  const params = new URLSearchParams({ m: encodeInviteMetadata(shellOrigin, invite) });
+  if (invite.inviteToken) params.set("i", invite.inviteToken);
+  // Previously issued links accepted IDs larger than the one-byte Bech32 TLV length.
+  if (allowLegacyGroupId && encoder.encode(invite.groupId).length > 255) {
+    params.set("c", nip19.nprofileEncode({ pubkey: invite.coordinatorPubkey, relays: [...relayUrls] }));
+    return `${shellOrigin}/chat/${encodeURIComponent(invite.groupId)}?${params}`;
+  }
   const code = encodeGroupRef({
     gid: invite.groupId,
     coordinatorPubkey: invite.coordinatorPubkey.toLowerCase(),
     ...(relayUrls.length > 0 ? { relays: [...relayUrls] } : {}),
   });
-  const params = new URLSearchParams({ m: encodeInviteMetadata(shellOrigin, invite) });
-  if (invite.inviteToken) params.set("i", invite.inviteToken);
   return `${shellOrigin}/chat/${code}?${params}`;
 }
 
@@ -282,7 +288,7 @@ export function createInviteUrl(origin: string, invite: ChatInvite): string {
  * a portable share payload and is intended only for local navigation.
  */
 export function createRoomNavigationUrl(origin: string, invite: ChatInvite): string {
-  return createGroupReferenceUrl(origin, invite, normalizeRelayUrls(invite.relayUrls));
+  return createGroupReferenceUrl(origin, invite, normalizeRelayUrls(invite.relayUrls), true);
 }
 
 export function parseInviteUrl(value: string): ChatInvite | null {

@@ -306,7 +306,7 @@ describe("canonical Cordn group references", () => {
   test("opens legacy room IDs larger than the Bech32 TLV limit on the local shell", () => {
     const groupId = "é".repeat(128);
     const coordinator = nip19.nprofileEncode({ pubkey: COORDINATOR, relays: ["ws://relay.example"] });
-    const invite = parseInviteUrl(urlWith({ c: coordinator }, `/chat/${encodeURIComponent(groupId)}`))!;
+    const invite = parseInviteUrl(urlWith({ c: coordinator, m: encodeMeta({ name: "Old room" }) }, `/chat/${encodeURIComponent(groupId)}`))!;
     const reopened = createRoomNavigationUrl("https://local.example", invite);
     expect(new URL(reopened).origin).toBe("https://local.example");
     expect(parseInviteUrl(reopened)).toEqual(invite);

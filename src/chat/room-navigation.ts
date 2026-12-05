@@ -1,14 +1,15 @@
-import { createInviteUrl, createRoomNavigationUrl, type ChatInvite } from "@cahmls/sdk/client";
+import { createRoomNavigationUrl, type ChatInvite } from "@cahmls/sdk/client";
 import { hostIdentityForRoom, type StoredRoom } from "@cahmls/sdk/client";
+import { shareableRelayUrls } from "@cahmls/sdk/relay";
 
 /** Build a room URL on the current app shell without changing its coordinator target. */
 export function createSameShellChatHref(shellOrigin: string, room: StoredRoom | ChatInvite): string {
   if ("groupId" in room) return createRoomNavigationUrl(shellOrigin, room);
 
-  return createInviteUrl(shellOrigin, {
+  return createRoomNavigationUrl(shellOrigin, {
     groupId: room.id,
     coordinatorPubkey: room.coordinatorPubkey,
-    relayUrls: room.relayUrls,
+    relayUrls: shareableRelayUrls(room.relayUrls),
     title: room.title,
     coordinatorOrigin: room.coordinatorOrigin,
     coordinatorName: room.coordinatorName,
