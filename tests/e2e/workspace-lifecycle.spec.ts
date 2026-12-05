@@ -1,5 +1,6 @@
 import { Buffer } from "node:buffer";
 import { readFile } from "node:fs/promises";
+import { encodeGroupRef } from "@cordn/core";
 import { expect, installEstablishedInstallation, test } from "./established-installation-fixture";
 import { generateSecretKey } from "nostr-tools";
 import { bytesToHex } from "nostr-tools/utils";
@@ -44,6 +45,18 @@ async function configureMockRelay(page: import("@playwright/test").Page): Promis
   await settings.getByRole("button", { name: "Add" }).click();
   await expect(settings.getByText(relay.url)).toBeVisible();
   await closeCoordinatorSettings(settings);
+}
+
+// Keep the advertised wss hint intact while exercising the guest's WebSocket
+// transport against the same relay the host registered in this test.
+async function routeInviteGuestToMockRelay(page: import("@playwright/test").Page): Promise<void> {
+  await page.addInitScript((mockRelay) => {
+    window.WebSocket = class extends WebSocket {
+      constructor(url: string | URL, protocols?: string | string[]) {
+        super(new URL(url).hostname === "relay2.contextvm.org" ? mockRelay : url, protocols);
+      }
+    };
+  }, relay.url);
 }
 
 async function openCoordinatorSettings(
@@ -1746,8 +1759,8 @@ test("Feature: invite-only chat — Scenario: a guest link opens inside the unif
   await expect(coordinatorDetail.locator("code")).toHaveText(/^[0-9a-f]{64}$/);
   const portableInvite = await inviteDialog.locator(".invite-detail-primary code").textContent();
   expect(new URL(portableInvite!).origin).toBe(new URL(page.url()).origin);
-  expect(new URL(portableInvite!).pathname).toContain("/chat/");
-  expect(new URL(portableInvite!).searchParams.get("c")).toMatch(/^nprofile1/);
+  expect(new URL(portableInvite!).pathname).toMatch(/^\/chat\/cordn1/);
+  expect(new URL(portableInvite!).searchParams.has("c")).toBe(false);
   expect(JSON.parse(Buffer.from(new URL(portableInvite!).searchParams.get("m")!, "base64url").toString())).toMatchObject({ name: "BDD room" });
   await expect(inviteDialog.getByRole("button", { name: "Copy coordinator pubkey" })).toBeVisible();
   await expect(inviteDialog.getByText("Interoperable invite code")).toHaveCount(0);
@@ -1817,12 +1830,14 @@ test("refreshes a room invite without disconnecting the room and rejects the pre
 
   const previousContext = await browser.newContext();
   const previousGuest = await previousContext.newPage();
+  await routeInviteGuestToMockRelay(previousGuest);
   await previousGuest.goto(previousInvite!);
   await expect(previousGuest.getByRole("button", { name: "Join chat" })).toHaveCount(0);
   await expect(previousGuest.getByText("Your encrypted join request is with the host.")).toBeVisible();
 
   const currentContext = await browser.newContext();
   const currentGuest = await currentContext.newPage();
+  await routeInviteGuestToMockRelay(currentGuest);
   await currentGuest.goto(currentInvite!);
   await expect(currentGuest.getByRole("button", { name: "Join chat" })).toHaveCount(0);
   await expect(currentGuest.getByPlaceholder("Message")).toBeVisible({ timeout: 20_000 });
@@ -1855,7 +1870,7 @@ test("Feature: invite-only chat — Scenario: a guest is admitted and messages s
   await expect(hostInviteAction).toBeVisible();
   const hostInvite = await hostInviteAction.locator("code").textContent();
   expect(new URL(hostInvite!).origin).toBe(new URL(page.url()).origin);
-  expect(new URL(hostInvite!).searchParams.get("c")).toMatch(/^nprofile1/);
+  expect(new URL(hostInvite!).pathname).toMatch(/^\/chat\/cordn1/);
   await expect(hostActions.getByLabel("Sound setting for Working room")).toBeVisible();
   await expect(hostActions.getByLabel("Notification setting for Working room")).toBeVisible();
   await page.keyboard.press("Escape");
@@ -3064,12 +3079,15 @@ test("in-session invite redemption preserves the running home coordinator", asyn
   await hostA.getByRole("button", { name: "Start", exact: true }).click();
   await expectGuidedCoordinatorOnline(hostA);
   await createRoom(hostA, "Redeemable room");
-  const inviteLink = await hostA.getByTestId("invite-link").textContent();
-  const remoteCoordinatorPubkey = await hostA.evaluate(() => Object.entries(localStorage)
-    .filter(([key]) => key.startsWith("cordn-adhoc-chat-room:v2:"))
-    .map(([, value]) => JSON.parse(value ?? "{}") as { title?: string; coordinatorPubkey?: string })
-    .find((room) => room.title === "Redeemable room")?.coordinatorPubkey);
-  expect(remoteCoordinatorPubkey).toMatch(/^[0-9a-f]{64}$/);
+  const coordinates = await hostA.evaluate(() => {
+    const room = Object.entries(localStorage)
+      .filter(([key]) => key.startsWith("cordn-adhoc-chat-room:v2:"))
+      .map(([, value]) => JSON.parse(value) as { title: string; coordinatorPubkey: string; id: string })
+      .find((record) => record.title === "Redeemable room");
+    if (!room) throw new Error("Hosted test room missing");
+    return { gid: room.id, coordinatorPubkey: room.coordinatorPubkey };
+  });
+  expect(coordinates.coordinatorPubkey).toMatch(/^[0-9a-f]{64}$/);
 
   const hostBContext = await browser.newContext();
   const hostB = await hostBContext.newPage();
@@ -3087,22 +3105,22 @@ test("in-session invite redemption preserves the running home coordinator", asyn
   await expect(redeemer.getByRole("alert")).toContainText("valid invite link");
   await expect(hostB).toHaveURL(/\/$/);
 
-  const foreignOriginInvite = new URL(inviteLink!);
-  foreignOriginInvite.protocol = "https:";
-  foreignOriginInvite.hostname = "invite.example.test";
-  foreignOriginInvite.port = "";
+  const code = encodeGroupRef({ ...coordinates, relays: [relay.url] });
+  const foreignOriginInvite = new URL(`https://cordn.example/chat/${code}`);
   foreignOriginInvite.searchParams.set(
     "m",
     Buffer.from(JSON.stringify({ name: "Redeemable room" })).toString("base64url"),
   );
-  foreignOriginInvite.searchParams.delete("i");
   await redeemer.getByLabel("Invite link").fill(foreignOriginInvite.href);
   await redeemer.getByRole("button", { name: "Join invite" }).click();
   await expect(hostB.getByPlaceholder("Message")).toBeVisible({ timeout: 35_000 });
   expect(new URL(hostB.url()).origin).toBe(new URL(await hostB.evaluate(() => window.location.origin)).origin);
   expect(await hostB.evaluate(() => (window as typeof window & { __inviteRedeemSentinel?: boolean }).__inviteRedeemSentinel)).toBe(true);
-  expect(await hostB.evaluate((coordinatorPubkey) => Object.keys(localStorage)
-    .some((key) => key.startsWith(`cordn-adhoc-chat-room:v2:${encodeURIComponent(coordinatorPubkey)}:`)), remoteCoordinatorPubkey!)).toBe(true);
+  const joinedRelays = await hostB.evaluate(({ gid, coordinatorPubkey }) => {
+    const stored = localStorage.getItem(`cordn-adhoc-chat-room:v2:${encodeURIComponent(coordinatorPubkey)}:${encodeURIComponent(gid)}`);
+    return stored ? (JSON.parse(stored) as { relayUrls: string[] }).relayUrls : null;
+  }, coordinates);
+  expect(joinedRelays).toEqual([relay.url]);
 
   await createRoom(hostA, "Fresh anonymous redemption room");
   const freshInviteLink = await hostA.getByTestId("invite-link").textContent();
@@ -3167,7 +3185,8 @@ test("invite camera scanner uses the redemption path and releases camera tracks"
   const redeemer = hostB.getByTestId("invite-redeemer");
   await redeemer.getByRole("button", { name: "Scan QR code" }).click();
   await expect(redeemer.getByRole("alert")).toContainText("valid invite link");
-  await hostB.evaluate((payload) => { (window as typeof window & { __qrPayload?: string }).__qrPayload = payload; }, inviteLink!);
+  const bareRef = new URL(inviteLink!).pathname.slice("/chat/".length);
+  await hostB.evaluate((payload) => { (window as typeof window & { __qrPayload?: string }).__qrPayload = payload; }, bareRef);
   await expect(hostB.getByPlaceholder("Message")).toBeVisible({ timeout: 35_000 });
   await expect.poll(() => hostB.evaluate(() => (window as typeof window & { __barcodeDetections?: number }).__barcodeDetections ?? 0)).toBeGreaterThan(0);
   await expect.poll(() => hostB.evaluate(() => (window as typeof window & { __cameraTrackStops?: number }).__cameraTrackStops ?? 0)).toBeGreaterThan(0);
