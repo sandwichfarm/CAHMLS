@@ -250,6 +250,26 @@ Plans:
 
 **UI hint**: no
 
+### Phase 26: Cordn Bech32 Group References
+
+**Goal**: CAHMLS creates and consumes Cordn's `cordn1…` group references across every invitation entry point without breaking existing shared links or admission behavior.
+**Depends on**: Phase 24
+**Requirements**: GRREF-01, GRREF-02, GRREF-03, GRREF-04, GRREF-05, GRREF-06
+**Success Criteria** (what must be TRUE):
+
+  1. Every newly copied or QR-encoded CAHMLS room invitation contains a validated `/chat/cordn1…` group reference carrying the exact opaque group ID, coordinator key, and shareable relay hints.
+  2. Paste, scan, address-bar, and message-card flows accept canonical path links, bare references, and supported HTTPS fragment/query wrappers while malformed references fail closed.
+  3. Previously shared `/chat/<gid>?c=…` invitations and CAHMLS metadata/admission capabilities remain usable.
+  4. SDK, browser, and pinned upstream Cordn tests prove coordinate round trips and real membership/encrypted-message interoperability.
+  5. A separate verifier and UI review confirm every entry point and user-visible invitation surface against the phase contracts.
+
+**Plans**: 2 plans
+
+- [ ] 26-01-PLAN.md — Add the canonical group-reference codec and migrate SDK invitation creation/parsing with compatibility coverage.
+- [ ] 26-02-PLAN.md — Prove browser entry points and pinned Cordn interoperability, report issue #20's release block truthfully, and hand off to separate verification/UI-review agents.
+
+**UI hint**: yes
+
 ## Progress
 
 | Phase | Plans Complete | Status | Completed |
@@ -265,3 +285,4 @@ Plans:
 | 23. Bounded Gift-Wrap Delivery | 2/2 | Complete | 2026-08-06 |
 | 24. SDK Extraction | 1/1 | Complete | 2026-11-05 |
 | 25. JSR SDK Publication | 1/2 | Awaiting CI and publication | - |
+| 26. Cordn Bech32 Group References | 0/2 | Planned | - |

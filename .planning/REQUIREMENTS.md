@@ -130,6 +130,15 @@
 
 ## Traceability
 
+### Cordn Bech32 Group References
+
+- **GRREF-01**: CAHMLS-created invitations use Cordn's checksummed `cordn1…` group-reference encoding and retain the exact opaque delivery group ID, coordinator public key, and shareable relay hints.
+- **GRREF-02**: CAHMLS accepts canonical `/chat/<cordn1…>` links, bare `cordn1…` values, and group references embedded in an HTTPS URL fragment or `g` query parameter.
+- **GRREF-03**: Existing CAHMLS and legacy Cordn `/chat/<gid>?c=…` invitations remain redeemable during migration, including CAHMLS presentation metadata and invite admission capabilities.
+- **GRREF-04**: A malformed value that looks like a `cordn1…` group reference is rejected after checksum and TLV validation and is never reinterpreted as a bare group ID.
+- **GRREF-05**: Paste, camera, address-bar, room-action, and invite-message entry points resolve the same validated group coordinates while generated QR and copied invitation payloads expose the canonical format.
+- **GRREF-06**: Automated SDK, browser, and pinned upstream interoperability evidence proves CAHMLS-created and Cordn-created group references preserve coordinates and complete real join/admission and encrypted-message flows.
+
 | Requirement | Phase | Status |
 |-------------|-------|--------|
 | IDEN-01 | Phase 15 | Complete |
@@ -194,13 +203,19 @@
 | JSR-02 | Phase 25 | Complete |
 | JSR-03 | Phase 25 | Pending |
 | JSR-04 | Phase 25 | Complete |
+| GRREF-01 | Phase 26 | Pending |
+| GRREF-02 | Phase 26 | Pending |
+| GRREF-03 | Phase 26 | Pending |
+| GRREF-04 | Phase 26 | Pending |
+| GRREF-05 | Phase 26 | Pending |
+| GRREF-06 | Phase 26 | Pending |
 
 **Coverage:**
 
-- v1.1 requirements: 64 total
-- Mapped to phases: 62
-- Unmapped: 2 pre-existing entries (`NOTF-06`, `SHELL-03`); all Phase 25 requirements are mapped.
+- v1.1 requirements: 70 total
+- Mapped to phases: 68
+- Unmapped: 2 pre-existing entries (`NOTF-06`, `SHELL-03`); all Phase 26 requirements are mapped.
 
 ---
 *Requirements defined: 2026-08-02*
-*Last updated: 2026-11-13 after adding CI-based JSR SDK publication*
+*Last updated: 2026-12-05 after adding Cordn Bech32 group-reference interoperability*
