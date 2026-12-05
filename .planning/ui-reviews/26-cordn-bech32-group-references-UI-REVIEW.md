@@ -2,7 +2,7 @@
 
 **Audited:** 2026-12-05
 **Baseline:** `26-UI-SPEC.md`
-**Screenshots:** Captured at 1440×900 and 520×900 from the local preview. The preview began at the identity setup screen, so invite-state visual evidence is supplied by the focused browser assertions and component inspection. Screenshots are ignored by `.planning/ui-reviews/.gitignore` and contain no invitation payload.
+**Screenshots:** Captured at 1440×900 and 520×900 from the local preview. The initial preview began at identity setup. A subsequent real-browser audit created a room, opened the rendered invite dialog, verified its canonical path, Copy control name and keyboard focus at desktop, then verified viewport containment and 520px document width after resizing. Screenshots are ignored by `.planning/ui-reviews/.gitignore` and contain no invitation payload.
 
 ---
 
@@ -41,7 +41,7 @@
 
 - **WARNING** — The desktop dialog retains an obvious QR focal point, Copy action, and room heading. At `min-width: 640px` it preserves a two-column QR/detail layout. `src/components/HostWorkspace.svelte:2102-2159,2480-2481`.
 - **WARNING** — The narrow QR expand action is visually compact relative to the surrounding controls. Its label and padding are `.52rem` and `.28rem .48rem`, which makes touch acquisition less forgiving. `src/components/HostWorkspace.svelte:2391-2394`.
-- The captured desktop and 520px baseline show the established high-contrast operator UI renders without document clipping. The invite dialog’s own browser test also checks it remains inside portrait and landscape viewports. `tests/e2e/workspace-lifecycle.spec.ts:1670-1710`.
+- **Verified in a real browser** — a generated room’s rendered dialog exposed the “Copy invite link” control, accepted keyboard focus, and contained a `/chat/cordn1…` code at desktop. Resizing the still-open dialog to 520px kept all dialog edges inside the viewport and kept document width at 520px. The project’s own browser test additionally checks portrait and landscape modal containment. `tests/e2e/workspace-lifecycle.spec.ts:1670-1710`.
 
 ### Pillar 3: Color (3/4)
 
@@ -59,13 +59,13 @@
 
 - The canonical-link display has `min-width: 0` plus `overflow-wrap: anywhere`, preventing the longer Bech32 reference from forcing horizontal overflow. `src/components/HostWorkspace.svelte:2397-2406`.
 - At widths below 640px, the QR image is capped by viewport width and viewport height. At larger widths the dialog becomes a bounded two-column grid. `src/components/HostWorkspace.svelte:2480-2481,2551-2560`.
-- Browser coverage opens the invite dialog at 320×568 and 568×320 and asserts both viewport containment and no document overflow. `tests/e2e/workspace-lifecycle.spec.ts:1670-1710`.
+- **Verified in a real browser** — after creating a room and opening its actual sharing dialog, a 520×900 resize retained modal containment and no horizontal document overflow. Browser coverage also exercises 320×568 and 568×320. `tests/e2e/workspace-lifecycle.spec.ts:1670-1710`.
 
 ### Pillar 6: Experience Design (3/4)
 
 - **WARNING** — Paste validation uses the required `role="alert"` region and leaves the user in the dialog. Camera failures offer a paste fallback. `src/components/InviteRedeemer.svelte:65-76,89-132,205-207`.
 - **WARNING** — `busy` is reset immediately after `onNavigate(href)`, so the `Joining…` label rarely persists long enough to explain a slow route handoff. `src/components/InviteRedeemer.svelte:70-80,209`.
-- The normal entry points are covered. Browser tests validate canonical link generation, QR enlargement, same-shell redemption, invalid paste feedback, bare QR scanning, and camera cleanup. `tests/e2e/workspace-lifecycle.spec.ts:1736-1810,3072-3225`.
+- **Verified in a real browser** — the generated sharing dialog retained its visible Copy action and keyboard focus after room creation. Browser tests validate canonical link generation, QR enlargement, same-shell redemption, invalid paste feedback, bare QR scanning, and camera cleanup. `tests/e2e/workspace-lifecycle.spec.ts:1736-1810,3072-3225`.
 - The sharing dialog preserves keyboard labels for close, copy, QR enlargement, and the QR link. `src/components/HostWorkspace.svelte:2102-2146`.
 
 ---
