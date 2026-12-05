@@ -265,8 +265,8 @@ Plans:
 
 **Plans**: 2 plans
 
-- [ ] 26-01-PLAN.md — Add the canonical group-reference codec and migrate SDK invitation creation/parsing with compatibility coverage.
-- [ ] 26-02-PLAN.md — Prove browser entry points and pinned Cordn interoperability, report issue #20's release block truthfully, and hand off to separate verification/UI-review agents.
+- [x] 26-01-PLAN.md — Add the canonical group-reference codec and migrate SDK invitation creation/parsing with compatibility coverage.
+- [x] 26-02-PLAN.md — Prove browser entry points and pinned Cordn interoperability, report issue #20's release block truthfully, and hand off to separate verification/UI-review agents.
 
 **UI hint**: yes
 
@@ -306,5 +306,5 @@ Plans:
 | 23. Bounded Gift-Wrap Delivery | 2/2 | Complete | 2026-08-06 |
 | 24. SDK Extraction | 1/1 | Complete | 2026-11-05 |
 | 25. JSR SDK Publication | 1/2 | Awaiting CI and publication | - |
-| 26. Cordn Bech32 Group References | 0/2 | Planned | - |
+| 26. Cordn Bech32 Group References | 2/2 | Verified in [PR #22](https://github.com/sandwichfarm/CAHMLS/pull/22) | 2026-12-05 |
 | 27. Cordn Bounded Read Pagination | 3/3 | Verified in [PR #21](https://github.com/sandwichfarm/CAHMLS/pull/21) | 2026-12-05 |

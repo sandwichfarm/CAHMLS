@@ -2,18 +2,18 @@
 gsd_state_version: 1.0
 milestone: v1.1
 milestone_name: Quality of Life & Polish
-current_phase: 27
-current_phase_name: Cordn Bounded Read Pagination
+current_phase: 26
+current_phase_name: Cordn Bech32 Group References
 status: "Verified and submitted for review"
-stopped_at: Coordinator pagination PR 21 is open
+stopped_at: Stacked invite PR 22 and pagination PR 21 are open
 last_updated: "2026-12-05"
 last_activity: 2026-12-05
 progress:
-  total_phases: 12
-  completed_phases: 8
-  total_plans: 28
-  completed_plans: 27
-last_activity_desc: Checked current Cordn contracts and real relay pagination
+  total_phases: 13
+  completed_phases: 9
+  total_plans: 30
+  completed_plans: 29
+last_activity_desc: Verified Cordn Bech32 invitations on the pagination branch
 ---
 
 # Project State
@@ -23,9 +23,11 @@ last_activity_desc: Checked current Cordn contracts and real relay pagination
 See: .planning/PROJECT.md (updated 2026-08-02)
 
 **Core value:** A single browser tab acts as a fully functional, self-sovereign Cordn coordinator reachable over Nostr relays — no backend, no account, no installation.
-**Current focus:** Phase 27 — Cordn Bounded Read Pagination
+**Current focus:** Cordn Bech32 Group References (Phase 26) and the coordinator pagination prerequisite (Phase 27)
 
 ## Current Position
+
+Phase 26 shares and redeems Cordn Bech32 room references. Its branch `feat/cordn-bech32-invites` is open against `feat/cordn-pagination`. Merge the pagination PR first. [Invite PR #22](https://github.com/sandwichfarm/CAHMLS/pull/22)
 
 Phase 27 implements the four Cordn bounded reads and their storage and client requirements. Its branch `feat/cordn-pagination` is open against `master`. [PR #21](https://github.com/sandwichfarm/CAHMLS/pull/21) [Issue #20](https://github.com/sandwichfarm/CAHMLS/issues/20)
 
@@ -134,4 +136,4 @@ None yet.
 
 ## Session Continuity
 
-Phase 27 evidence lives under `.planning/phases/27-cordn-bounded-read-pagination/`.
+Verification lives under `.planning/phases/26-cordn-bech32-group-references/` and `.planning/phases/27-cordn-bounded-read-pagination/`.
