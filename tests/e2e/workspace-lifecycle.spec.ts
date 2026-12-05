@@ -2540,6 +2540,7 @@ test("a persistent host can navigate home rooms while communicating on another c
   test.setTimeout(90_000);
   const homeContext = await browser.newContext();
   const home = await homeContext.newPage();
+  await routeInviteGuestToMockRelay(home);
   await installEstablishedInstallation(home);
   await home.goto("/");
   await enablePersistence(home, "room-navigation-passphrase");
@@ -2551,6 +2552,7 @@ test("a persistent host can navigate home rooms while communicating on another c
 
   const remoteContext = await browser.newContext();
   const remote = await remoteContext.newPage();
+  await routeInviteGuestToMockRelay(remote);
   await installEstablishedInstallation(remote);
   await remote.goto("/");
   await configureMockRelay(remote);
