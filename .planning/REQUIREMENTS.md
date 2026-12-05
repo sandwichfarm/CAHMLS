@@ -130,6 +130,25 @@
 
 ## Traceability
 
+### Cordn Bech32 Group References
+
+- **GRREF-01**: CAHMLS-created invitations use Cordn's checksummed `cordn1…` group-reference encoding and retain the exact opaque delivery group ID, coordinator public key, and shareable relay hints.
+- **GRREF-02**: CAHMLS accepts canonical `/chat/<cordn1…>` links, bare `cordn1…` values, and group references embedded in an HTTPS URL fragment or `g` query parameter.
+- **GRREF-03**: Existing CAHMLS and legacy Cordn `/chat/<gid>?c=…` invitations remain redeemable during migration, including CAHMLS presentation metadata and invite admission capabilities.
+- **GRREF-04**: A malformed value that looks like a `cordn1…` group reference is rejected after checksum and TLV validation and is never reinterpreted as a bare group ID.
+- **GRREF-05**: Paste, camera, address-bar, room-action, and invite-message entry points resolve the same validated group coordinates while generated QR and copied invitation payloads expose the canonical format.
+- **GRREF-06**: Automated SDK, browser, and pinned upstream interoperability evidence proves CAHMLS-created and Cordn-created group references preserve coordinates and complete real join/admission and encrypted-message flows.
+
+### Cordn Bounded Read Pagination
+
+- **PAG-01**: `msg_fetch_many`, `kp_list`, `welcome_take`, and `join_request_take_many` accept optional positive page limits, preserve legacy complete responses when omitted, and return server-authored `next` requests only when snapshot records remain.
+- **PAG-02**: Count and encoded-byte budgets bound each page; an individually oversized record is emitted alone and continuation always advances.
+- **PAG-03**: First bounded reads capture finite high-water snapshots, exclude later inserts, and preserve independent per-group positions and caller group order through every continuation.
+- **PAG-04**: Key-package, welcome, and join-request opaque continuations are deletion-safe and never depend on the continued existence of their preceding record.
+- **PAG-05**: Consumed acknowledgements are retired before the first page, are forbidden on continuations, remain idempotent, and can be split at the server maximum without changing the retained read snapshot.
+- **PAG-06**: In-memory operation and persisted SQLite/fallback snapshots preserve insertion sequences, high-water state, legacy stored data, and existing unbounded behavior across reload.
+- **PAG-07**: Live Cordn contract parity, pinned upstream interoperability, storage/conformance coverage, and the complete repository quality gate pass for the issue #20-only pull request.
+
 | Requirement | Phase | Status |
 |-------------|-------|--------|
 | IDEN-01 | Phase 15 | Complete |
@@ -194,13 +213,26 @@
 | JSR-02 | Phase 25 | Complete |
 | JSR-03 | Phase 25 | Pending |
 | JSR-04 | Phase 25 | Complete |
+| GRREF-01 | Phase 26 | Complete |
+| GRREF-02 | Phase 26 | Complete |
+| GRREF-03 | Phase 26 | Complete |
+| GRREF-04 | Phase 26 | Complete |
+| GRREF-05 | Phase 26 | Complete |
+| GRREF-06 | Phase 26 | Complete |
+| PAG-01 | Phase 27 | Complete |
+| PAG-02 | Phase 27 | Complete |
+| PAG-03 | Phase 27 | Complete |
+| PAG-04 | Phase 27 | Complete |
+| PAG-05 | Phase 27 | Complete |
+| PAG-06 | Phase 27 | Complete |
+| PAG-07 | Phase 27 | Complete |
 
 **Coverage:**
 
-- v1.1 requirements: 64 total
-- Mapped to phases: 62
-- Unmapped: 2 pre-existing entries (`NOTF-06`, `SHELL-03`); all Phase 25 requirements are mapped.
+- v1.1 requirements: 77 total
+- Mapped to phases: 75
+- Unmapped: 2 pre-existing entries (`NOTF-06`, `SHELL-03`); all Phase 26 and 27 requirements are mapped.
 
 ---
 *Requirements defined: 2026-08-02*
-*Last updated: 2026-11-13 after adding CI-based JSR SDK publication*
+*Last updated: 2026-12-05 for Cordn Bech32 invitations and coordinator pagination*

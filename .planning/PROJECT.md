@@ -26,6 +26,9 @@ A single browser tab acts as a fully functional, self-sovereign Cordn coordinato
 - ✓ Anonymous identities and their authorized room memberships survive reloads without duplicating rooms — Phase 15
 - ✓ Anonymous users can deliberately rotate identity with clear consequences and confirmation — Phase 15
 
+- ✓ CAHMLS shares and opens standard Cordn Bech32 group references and accepts existing room links (Phase 26).
+- ✓ Current Cordn clients can page coordinator reads and resume a stable snapshot across storage reloads (Phase 27).
+
 ### Active
 
 - [ ] Publish the framework-free SDK as `@sandwich/cahmls` on JSR through a GitHub Actions workflow after successful CI (Phase 25).

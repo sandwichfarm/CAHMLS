@@ -250,6 +250,47 @@ Plans:
 
 **UI hint**: no
 
+### Phase 26: Cordn Bech32 Group References
+
+**Goal**: CAHMLS creates and consumes Cordn's `cordn1…` group references across every invitation entry point without breaking existing shared links or admission behavior.
+**Depends on**: Phase 24
+**Requirements**: GRREF-01, GRREF-02, GRREF-03, GRREF-04, GRREF-05, GRREF-06
+**Success Criteria** (what must be TRUE):
+
+  1. Every newly copied or QR-encoded CAHMLS room invitation contains a validated `/chat/cordn1…` group reference carrying the exact opaque group ID, coordinator key, and shareable relay hints.
+  2. Paste, scan, address-bar, and message-card flows accept canonical path links, bare references, and supported HTTPS fragment/query wrappers while malformed references fail closed.
+  3. Previously shared `/chat/<gid>?c=…` invitations and CAHMLS metadata/admission capabilities remain usable.
+  4. SDK, browser, and pinned upstream Cordn tests prove coordinate round trips and real membership/encrypted-message interoperability.
+  5. A separate verifier and UI review confirm every entry point and user-visible invitation surface against the phase contracts.
+
+**Plans**: 2 plans
+
+- [x] 26-01-PLAN.md — Add the canonical group-reference codec and migrate SDK invitation creation/parsing with compatibility coverage.
+- [x] 26-02-PLAN.md — Prove browser entry points and pinned Cordn interoperability, report issue #20's release block truthfully, and hand off to separate verification/UI-review agents.
+
+**UI hint**: yes
+
+### Phase 27: Cordn Bounded Read Pagination
+
+**Goal**: CAHMLS's four coordinator read methods provide Cordn-compatible bounded, snapshot-stable, deletion-safe pages while preserving legacy unbounded clients and both storage modes.
+**Depends on**: Phase 24
+**Requirements**: PAG-01, PAG-02, PAG-03, PAG-04, PAG-05, PAG-06, PAG-07
+**Success Criteria** (what must be TRUE):
+
+  1. All four reads honor shared positive count and encoded-byte bounds, emit complete server-authored continuations, and leave omitted-limit behavior complete and unchanged.
+  2. Multi-group pages retain caller order, independent cursors, and the first request's finite high-water snapshot, including groups not reached on an earlier page.
+  3. Opaque keyset continuations survive consumption/deletion and persisted snapshots restore safe insertion sequences from both current and legacy data.
+  4. Acks occur only before the first page, can be safely split, and never widen or recapture a continuation snapshot.
+  5. Live parity, pinned upstream interop, complete storage/conformance coverage, and all repository gates pass in a PR containing only issue #20 pagination work.
+
+**Plans**: 3 plans
+
+- [x] 27-01-PLAN.md — Add snapshot-safe insertion sequences and deletion-safe iteration to both storage modes.
+- [x] 27-02-PLAN.md — Implement all four bounded wire handlers, count/byte page bounds, continuations, acknowledgements, and filters.
+- [x] 27-03-PLAN.md — Add transport-client paging coverage, restore live parity/current interop, and deliver issue #20.
+
+**UI hint**: no
+
 ## Progress
 
 | Phase | Plans Complete | Status | Completed |
@@ -265,3 +306,5 @@ Plans:
 | 23. Bounded Gift-Wrap Delivery | 2/2 | Complete | 2026-08-06 |
 | 24. SDK Extraction | 1/1 | Complete | 2026-11-05 |
 | 25. JSR SDK Publication | 1/2 | Awaiting CI and publication | - |
+| 26. Cordn Bech32 Group References | 2/2 | Verified in [PR #22](https://github.com/sandwichfarm/CAHMLS/pull/22) | 2026-12-05 |
+| 27. Cordn Bounded Read Pagination | 3/3 | Verified in [PR #21](https://github.com/sandwichfarm/CAHMLS/pull/21) | 2026-12-05 |

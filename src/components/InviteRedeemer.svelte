@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onDestroy, tick } from "svelte";
   import { parseInviteUrl } from "@cahmls/sdk/client";
-  import { createSameShellChatHref } from "../chat/room-navigation";
+  import { createSameShellAutoJoinHref } from "../chat/room-navigation";
 
   interface Props {
     onNavigate: (href: string) => void;
@@ -70,11 +70,10 @@
 
     busy = true;
     error = "";
-    const href = new URL(createSameShellChatHref(window.location.origin, invite));
-    href.searchParams.set("autojoin", "1");
+    const href = createSameShellAutoJoinHref(window.location.origin, invite);
     stopScanner();
     open = false;
-    onNavigate(href.href);
+    onNavigate(href);
     // The unified workspace remains mounted after navigation, so reset the
     // dialog for a later invite instead of relying on component teardown.
     rawValue = "";
@@ -203,7 +202,7 @@
           bind:value={rawValue}
           rows="3"
           autocomplete="off"
-          placeholder="Paste an invite link"
+          placeholder="Paste an invite link or cordn1… code"
           disabled={busy}
           oninput={() => error = ""}
         ></textarea>

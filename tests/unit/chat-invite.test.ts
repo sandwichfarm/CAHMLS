@@ -1,5 +1,6 @@
 import { describe, expect, test } from "vitest";
 import { nip19 } from "nostr-tools";
+import { decodeGroupRef } from "@cordn/core";
 import {
   CORDN_DEFAULT_COORDINATOR_PUBKEY,
   createInviteUrl,
@@ -20,8 +21,13 @@ describe("Feature: self-contained chat invitations", () => {
     }));
 
     expect(url.origin).toBe("https://cahmls.example");
-    expect(url.pathname).toBe("/chat/group-%CE%B1");
-    expect(url.searchParams.get("c")).toMatch(/^nprofile1/);
+    expect(url.pathname).toMatch(/^\/chat\/cordn1/);
+    expect(url.searchParams.has("c")).toBe(false);
+    expect(decodeGroupRef(url.pathname.split("/").at(-1)!)).toMatchObject({
+      gid: "group-α",
+      coordinatorPubkey: "a".repeat(64),
+      relays: ["wss://one.example", "wss://two.example"],
+    });
     expect(JSON.parse(Buffer.from(url.searchParams.get("m")!, "base64url").toString())).toMatchObject({
       name: "Friday plans",
     });
@@ -54,9 +60,24 @@ describe("Feature: self-contained chat invitations", () => {
     });
     const destination = new URL(createSameShellAutoJoinHref("https://current.example", invite!));
     expect(destination.origin).toBe("https://current.example");
-    expect(destination.pathname).toBe("/chat/night-shift");
+    expect(destination.pathname).toMatch(/^\/chat\/cordn1/);
+    expect(parseInviteUrl(destination.toString())?.groupId).toBe("night-shift");
     expect(destination.searchParams.get("autojoin")).toBe("1");
     expect(destination.searchParams.get("i")).toBe("private-capability");
+  });
+
+  test("Scenario: a complete bare group reference becomes an invite card target", () => {
+    const url = new URL(createInviteUrl("https://sender.example", {
+      groupId: "bare-code-room",
+      coordinatorPubkey: "a".repeat(64),
+      relayUrls: ["wss://relay.example"],
+    }));
+    const code = url.pathname.split("/").at(-1)!;
+
+    expect(parseInviteMessage(code)).toMatchObject({
+      groupId: "bare-code-room",
+      coordinatorPubkey: "a".repeat(64),
+    });
   });
 
   test.each([
@@ -79,11 +100,8 @@ describe("Feature: self-contained chat invitations", () => {
       ],
       title: "Portable room",
     }));
-    const coordinator = nip19.decode(url.searchParams.get("c")!);
-
-    expect(coordinator.type).toBe("nprofile");
-    if (coordinator.type !== "nprofile") throw new Error("Expected nprofile coordinator");
-    expect(coordinator.data.relays).toEqual(["wss://relay.contextvm.org"]);
+    expect(url.pathname).toMatch(/^\/chat\/cordn1/);
+    expect(url.searchParams.has("c")).toBe(false);
     expect(parseInviteUrl(url.toString())?.relayUrls).toEqual(["wss://relay.contextvm.org"]);
   });
 

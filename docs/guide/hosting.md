@@ -55,6 +55,8 @@ const factory = new TransportFactory({
 });
 ```
 
+Custom `CoordinatorStorage` backends must implement bounded iteration for messages, key packages, welcomes, and join requests. Persist the last allocated insertion sequence even after deleting a record so a continuation remains valid across restarts. The built-in browser storage assigns these sequences automatically when reopening an older snapshot.
+
 ## Using the coordinator directly
 
 For tests, or to embed the delivery service in another transport, use `createCoordinator` without any networking:
@@ -86,3 +88,9 @@ const unsubscribe = coordinator.subscribeJoinRequests(groupId, () => refresh());
 | `fetchManyGroupMessages` | `msg_fetch_many` |
 | `subscribeGroupMessages` | `msg_sub` |
 | `subscribeManyGroupMessages` | `msg_sub_many` |
+
+### Reading in pages
+
+`kp_list`, `welcome_take`, `join_request_take_many`, and `msg_fetch_many` accept an optional `limit` from 1 to 500. Omitting it returns the complete result. Each bounded read captures the records available when the request starts. New arrivals are available on the next fresh read.
+
+Send the returned `next` object unchanged to the same method until a response omits it. The limit applies across all requested groups. The coordinator can return fewer items to fit its byte budget, or one oversized item on its own. Include consumption acknowledgements on the first request only. CAHMLS's remote room client handles continuations and acknowledgement batching automatically. [Cordn pagination specification](https://github.com/Cordn-msg/cordn/blob/4754fb63f5f52bb0b7c363dfe823871a7dbc6479/spec/00.md#51-opt-in-bounded-pages)

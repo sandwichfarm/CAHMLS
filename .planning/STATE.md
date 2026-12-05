@@ -2,18 +2,18 @@
 gsd_state_version: 1.0
 milestone: v1.1
 milestone_name: Quality of Life & Polish
-current_phase: 25
-current_phase_name: JSR SDK Publication
-status: "Phase 25 draft PR #19 — MIT selected, awaiting CI and publication"
-stopped_at: Phase 25 implementation and MIT license pushed; JSR dry run passes
-last_updated: "2026-11-13T10:12:24Z"
-last_activity: 2026-11-13
+current_phase: 26
+current_phase_name: Cordn Bech32 Group References
+status: "Verified and submitted for review"
+stopped_at: Stacked invite PR 22 and pagination PR 21 are open
+last_updated: "2026-12-05"
+last_activity: 2026-12-05
 progress:
-  total_phases: 8
-  completed_phases: 7
-  total_plans: 25
-  completed_plans: 24
-last_activity_desc: JSR publication workflow and source package prepared in draft PR 19
+  total_phases: 13
+  completed_phases: 9
+  total_plans: 30
+  completed_plans: 29
+last_activity_desc: Verified Cordn Bech32 invitations on the pagination branch
 ---
 
 # Project State
@@ -23,14 +23,16 @@ last_activity_desc: JSR publication workflow and source package prepared in draf
 See: .planning/PROJECT.md (updated 2026-08-02)
 
 **Core value:** A single browser tab acts as a fully functional, self-sovereign Cordn coordinator reachable over Nostr relays — no backend, no account, no installation.
-**Current focus:** Phase 25 — JSR SDK Publication
+**Current focus:** Cordn Bech32 Group References (Phase 26) and the coordinator pagination prerequisite (Phase 27)
 
 ## Current Position
 
-Phase: 25 (JSR SDK Publication) — VERIFYING
-Plan: 25-02 verified; 25-01 awaits green CI and publication
-Status: Draft PR #19; no JSR version published
-Last activity: 2026-11-13
+Phase 26 shares and redeems Cordn Bech32 room references. Its branch `feat/cordn-bech32-invites` is open against `feat/cordn-pagination`. Merge the pagination PR first. [Invite PR #22](https://github.com/sandwichfarm/CAHMLS/pull/22)
+
+Phase 27 implements the four Cordn bounded reads and their storage and client requirements. Its branch `feat/cordn-pagination` is open against `master`. [PR #21](https://github.com/sandwichfarm/CAHMLS/pull/21) [Issue #20](https://github.com/sandwichfarm/CAHMLS/issues/20)
+
+## Earlier delivery notes (2026-11-13)
+
 Pull request: [#7 — maximize room QR codes](https://github.com/sandwichfarm/CAHMLS/pull/7) — open, CI in progress. [#6](https://github.com/sandwichfarm/CAHMLS/pull/6) merged 2026-08-06.
 README refresh: [#16 — rewrite README for CAHMLS](https://github.com/sandwichfarm/CAHMLS/pull/16) — merged, outside phase scope.
 SDK extraction: Phase 24 — [#17 — extract coordinator and client into @cahmls/sdk](https://github.com/sandwichfarm/CAHMLS/pull/17) — opened 2026-11-05. Deferred: [#18](https://github.com/sandwichfarm/CAHMLS/issues/18).
@@ -134,6 +136,4 @@ None yet.
 
 ## Session Continuity
 
-Last session: 2026-11-13T10:12:24Z
-Stopped at: Phase 25 draft PR #19; MIT selected, await green CI and authorized merge/publication
-Resume file: None
+Verification lives under `.planning/phases/26-cordn-bech32-group-references/` and `.planning/phases/27-cordn-bounded-read-pagination/`.

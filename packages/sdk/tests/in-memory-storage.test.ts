@@ -128,6 +128,67 @@ function emptySnapshot(
   };
 }
 
+describe("bounded storage reads", () => {
+  test("welcome acknowledgements are idempotent and do not read another page", () => {
+    const persist = vi.fn();
+    const storage = new InMemoryCoordinatorStorage(null, persist);
+    const first = storage.storeWelcome(welcomeRecord("one", 1));
+    const second = storage.storeWelcome(welcomeRecord("two", 2));
+    expect([...storage.iteratePendingWelcomes(ALICE, first.sequence, second.sequence)]).toEqual([]);
+    const ack = { keyPackageReference: "one", createdAt: 1 };
+    storage.consumePendingWelcomes(ALICE, [ack]);
+    persist.mockClear();
+    storage.consumePendingWelcomes(ALICE, [ack]);
+    storage.consumePendingWelcomes(ALICE, []);
+    storage.consumePendingWelcomes(BOB, [ack]);
+    expect(persist).not.toHaveBeenCalled();
+    expect([...storage.iteratePendingWelcomes(ALICE)]).toEqual([expect.objectContaining({ readAt: null, keyPackageReference: "two" })]);
+    storage.consumePendingWelcomes(ALICE, [{ keyPackageReference: "two", createdAt: 2 }]);
+    expect([...storage.iteratePendingWelcomes(ALICE)]).toEqual([]);
+  });
+
+  test("join acknowledgements survive replay and leave unsent requests unread", () => {
+    const persist = vi.fn();
+    const storage = new InMemoryCoordinatorStorage(null, persist);
+    const first = storage.storeJoinRequest(joinRequest(ALICE, 1));
+    const second = storage.storeJoinRequest(joinRequest(BOB, 2));
+    expect([...storage.iteratePendingJoinRequests("group-a", first.sequence, second.sequence)]).toEqual([]);
+    const ack = { requesterStablePubkey: ALICE, createdAt: 1 };
+    storage.consumePendingJoinRequests("group-a", [ack]);
+    persist.mockClear();
+    storage.consumePendingJoinRequests("group-a", [ack]);
+    storage.consumePendingJoinRequests("group-b", [ack]);
+    expect(persist).not.toHaveBeenCalled();
+    expect([...storage.iteratePendingJoinRequests("group-a")]).toEqual([expect.objectContaining({ readAt: null, requesterStablePubkey: BOB })]);
+    storage.consumePendingJoinRequests("group-a", [{ requesterStablePubkey: BOB, createdAt: 2 }]);
+    expect([...storage.iteratePendingJoinRequests("group-a")]).toEqual([]);
+  });
+
+  test("message iterators honor zero, positive, and missing epoch bounds", () => {
+    const storage = new InMemoryCoordinatorStorage();
+    const first = appendMessage(storage, "group-a", Uint8Array.of(1), 1n);
+    const second = appendMessage(storage, "group-a", Uint8Array.of(2), 2n);
+    expect([...storage.iterateGroupMessages({ groupId: "empty" })]).toEqual([]);
+    expect([...storage.iterateGroupMessages({ groupId: "group-a", sinceEpoch: 0n })]).toEqual([first, second]);
+    expect([...storage.iterateGroupMessages({ groupId: "group-a", sinceEpoch: 2n })]).toEqual([second]);
+  });
+
+  test("rejects ambiguous or invalid persisted insertion order", () => {
+    const storage = new InMemoryCoordinatorStorage();
+    storage.storeWelcome(welcomeRecord("one", 1));
+    storage.storeJoinRequest(joinRequest(ALICE, 1));
+    const snapshot = storage.toSnapshot();
+    snapshot.joinRequests[0]!.sequence = snapshot.welcomes[0]!.sequence;
+    expect(() => new InMemoryCoordinatorStorage(snapshot)).toThrow("Duplicate coordinator storage sequence");
+    for (const invalid of [-1, 0.5]) {
+      snapshot.joinRequests[0]!.sequence = invalid;
+      expect(() => new InMemoryCoordinatorStorage(snapshot)).toThrow("Invalid coordinator storage sequence");
+      expect(() => new InMemoryCoordinatorStorage(emptySnapshot({ nextSequence: invalid })))
+        .toThrow("Invalid coordinator storage next sequence");
+    }
+  });
+});
+
 describe("key packages", () => {
   test("lists by identity and across identities, and is empty for strangers", () => {
     const storage = new InMemoryCoordinatorStorage();
@@ -478,6 +539,29 @@ describe("group messages", () => {
       ["group-a", 2],
     ]);
   });
+
+  test("iterates a finite message snapshot without post-snapshot inserts", () => {
+    const storage = new InMemoryCoordinatorStorage();
+    appendMessage(storage, "group-a", Uint8Array.of(1));
+    appendMessage(storage, "group-a", Uint8Array.of(2));
+    appendMessage(storage, "group-b", Uint8Array.of(3));
+
+    expect([...storage.iterateGroupMessages({
+      groupId: "group-a",
+      beforeCursor: 3,
+    })].map((record) => record.cursor)).toEqual([1, 2]);
+
+    appendMessage(storage, "group-a", Uint8Array.of(4));
+    expect([...storage.iterateGroupMessages({
+      groupId: "group-a",
+      afterCursor: 1,
+      beforeCursor: 3,
+    })].map((record) => record.cursor)).toEqual([2]);
+    expect([...storage.iterateGroupMessages({
+      groupId: "group-b",
+      beforeCursor: 2,
+    })].map((record) => record.cursor)).toEqual([1]);
+  });
 });
 
 describe("deleted-group tombstones", () => {
@@ -570,6 +654,76 @@ describe("snapshots", () => {
     const restored = new InMemoryCoordinatorStorage(throughJson(original.toSnapshot()));
 
     expect(appendMessage(restored, "group-a", Uint8Array.of(3)).cursor).toBe(3);
+  });
+
+  test("preserves deletion-safe keyset sequences across current and legacy snapshots", () => {
+    const original = new InMemoryCoordinatorStorage();
+    const first = original.publishKeyPackage(keyPackageRecord("kp-first"));
+    original.publishKeyPackage(keyPackageRecord("kp-removed"));
+    original.removeKeyPackage("kp-removed");
+    const third = original.publishKeyPackage(keyPackageRecord("kp-third"));
+
+    expect(first.sequence).toBeLessThan(third.sequence!);
+    const currentSnapshot = throughJson(original.toSnapshot());
+    const restored = new InMemoryCoordinatorStorage(currentSnapshot);
+    expect([...restored.iterateAllKeyPackages()].map((record) => [record.keyPackageRef, record.sequence]))
+      .toEqual([["kp-first", first.sequence], ["kp-third", third.sequence]]);
+
+    const legacySnapshot = throughJson(currentSnapshot) as typeof currentSnapshot;
+    delete (legacySnapshot as { nextSequence?: number }).nextSequence;
+    for (const record of legacySnapshot.keyPackages) delete (record as { sequence?: number }).sequence;
+    const migrated = new InMemoryCoordinatorStorage(legacySnapshot);
+    const migratedRecords = [...migrated.iterateAllKeyPackages()];
+    const later = migrated.publishKeyPackage(keyPackageRecord("kp-later"));
+
+    expect(migratedRecords.map((record) => record.sequence)).toEqual([1, 2]);
+    expect(later.sequence).toBe(3);
+  });
+
+  test("keeps welcome and join-request sequences read-only and durable", () => {
+    const original = new InMemoryCoordinatorStorage();
+    const removedWelcome = original.storeWelcome(welcomeRecord("kp-removed", 1));
+    const keptWelcome = original.storeWelcome(welcomeRecord("kp-kept", 2));
+    const removedJoin = original.storeJoinRequest(joinRequest(ALICE, 3));
+    const keptJoin = original.storeJoinRequest(joinRequest(BOB, 4));
+
+    expect([...original.iteratePendingWelcomes(ALICE)]).toEqual([
+      expect.objectContaining({ keyPackageReference: "kp-removed", readAt: null }),
+      expect.objectContaining({ keyPackageReference: "kp-kept", readAt: null }),
+    ]);
+    expect([...original.iteratePendingJoinRequests("group-a")]).toEqual([
+      expect.objectContaining({ requesterStablePubkey: ALICE, readAt: null }),
+      expect.objectContaining({ requesterStablePubkey: BOB, readAt: null }),
+    ]);
+
+    original.consumePendingWelcomes(ALICE, [{
+      keyPackageReference: removedWelcome.keyPackageReference,
+      createdAt: removedWelcome.createdAt,
+    }]);
+    original.consumePendingJoinRequests("group-a", [{
+      requesterStablePubkey: removedJoin.requesterStablePubkey,
+      createdAt: removedJoin.createdAt,
+    }]);
+
+    const currentSnapshot = throughJson(original.toSnapshot());
+    const restored = new InMemoryCoordinatorStorage(currentSnapshot);
+    expect([...restored.iteratePendingWelcomes(ALICE)].map((record) => record.sequence))
+      .toEqual([keptWelcome.sequence]);
+    expect([...restored.iteratePendingJoinRequests("group-a")].map((record) => record.sequence))
+      .toEqual([keptJoin.sequence]);
+    expect(restored.publishKeyPackage(keyPackageRecord("kp-current")).sequence).toBe(5);
+
+    const legacySnapshot = throughJson(currentSnapshot) as typeof currentSnapshot;
+    delete (legacySnapshot as { nextSequence?: number }).nextSequence;
+    for (const record of legacySnapshot.welcomes) delete (record as { sequence?: number }).sequence;
+    for (const record of legacySnapshot.joinRequests) delete record.sequence;
+    const migrated = new InMemoryCoordinatorStorage(legacySnapshot);
+
+    expect([...migrated.iteratePendingWelcomes(ALICE)].map((record) => record.sequence))
+      .toEqual([1]);
+    expect([...migrated.iteratePendingJoinRequests("group-a")].map((record) => record.sequence))
+      .toEqual([2]);
+    expect(migrated.publishKeyPackage(keyPackageRecord("kp-legacy")).sequence).toBe(3);
   });
 
   test("restores an empty opaque message instead of bricking the whole snapshot", () => {

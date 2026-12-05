@@ -1,4 +1,5 @@
 import { nip19 } from "nostr-tools";
+import { decodeGroupRef, encodeGroupRef } from "@cordn/core";
 import { shareableRelayUrls } from "../relay/relay-pool.js";
 
 export interface RoomHostIdentity {
@@ -175,71 +176,196 @@ function decodeInviteMetadata(value: string | null): Record<string, unknown> {
   }
 }
 
-/**
- * One self-contained, Cordn-compatible invite: group, coordinator identity,
- * relay hints, and optional CAHMLS presentation metadata travel together.
- * Canonical clients read `c` plus `m.name` and safely ignore extra metadata.
- */
-export function createInviteUrl(origin: string, invite: ChatInvite): string {
-  const shellOrigin = requireHttpOrigin(origin);
+function isGroupReferenceCandidate(value: string): boolean {
+  return /^cordn1/i.test(value);
+}
+
+function decodeGroupReference(value: string): { groupId: string; coordinatorPubkey: string; relayUrls: string[] } | null {
+  try {
+    const reference = decodeGroupRef(value);
+    return {
+      groupId: reference.gid,
+      coordinatorPubkey: reference.coordinatorPubkey ?? CORDN_DEFAULT_COORDINATOR_PUBKEY,
+      relayUrls: normalizeRelayUrls(reference.relays ?? []),
+    };
+  } catch {
+    return null;
+  }
+}
+
+function inviteMetadata(
+  rawMetadata: string | null,
+  fallbackOrigin: string | undefined,
+): Omit<ChatInvite, "groupId" | "coordinatorPubkey" | "relayUrls"> | null {
+  const meta = decodeInviteMetadata(rawMetadata);
+  const rawTitle = typeof meta.title === "string" ? meta.title : meta.name;
+  const title = typeof rawTitle === "string" && rawTitle.trim() ? rawTitle.trim() : undefined;
+  const rawCoordinatorOrigin = meta.coordinatorOrigin;
+  const coordinatorOrigin = rawCoordinatorOrigin === undefined
+    ? fallbackOrigin
+    : typeof rawCoordinatorOrigin === "string"
+      ? normalizeHttpOrigin(rawCoordinatorOrigin)
+      : null;
+  if (rawCoordinatorOrigin !== undefined && !coordinatorOrigin) return null;
+
+  const host = normalizeRoomHostIdentity(meta.host);
+  const coordinatorKeyMode = normalizeCoordinatorKeyMode(meta.coordinatorKeyMode);
+  const coordinatorName = normalizeCoordinatorName(meta.coordinatorName);
+  return {
+    title,
+    ...(coordinatorOrigin ? { coordinatorOrigin } : {}),
+    ...(coordinatorName ? { coordinatorName } : {}),
+    ...(host ? { host } : {}),
+    ...(coordinatorKeyMode ? { coordinatorKeyMode } : {}),
+  };
+}
+
+function inviteFromGroupReference(
+  code: string,
+  metadata: string | null,
+  inviteToken: string | undefined,
+  fallbackOrigin: string | undefined,
+): ChatInvite | null {
+  const coordinates = decodeGroupReference(code);
+  const presentation = inviteMetadata(metadata, fallbackOrigin);
+  if (!coordinates || !presentation) return null;
+  return {
+    ...coordinates,
+    ...presentation,
+    ...(inviteToken ? { inviteToken } : {}),
+  };
+}
+
+function encodeInviteMetadata(shellOrigin: string, invite: ChatInvite): string {
   const coordinatorOrigin = requireHttpOrigin(invite.coordinatorOrigin ?? shellOrigin);
   const host = normalizeRoomHostIdentity(invite.host);
   const coordinatorKeyMode = normalizeCoordinatorKeyMode(invite.coordinatorKeyMode);
   const coordinatorName = normalizeCoordinatorName(invite.coordinatorName);
-  const coordinator = nip19.nprofileEncode({
-    pubkey: invite.coordinatorPubkey,
-    relays: shareableRelayUrls(invite.relayUrls),
-  });
-  const meta = base64UrlEncode({
+  return base64UrlEncode({
     name: invite.title?.trim() || "Chat",
     coordinatorOrigin,
     ...(coordinatorName ? { coordinatorName } : {}),
     ...(host ? { host } : {}),
     ...(coordinatorKeyMode ? { coordinatorKeyMode } : {}),
   } satisfies InviteMetadata);
-  const params = new URLSearchParams({ c: coordinator, m: meta });
+}
+
+function createGroupReferenceUrl(
+  origin: string,
+  invite: ChatInvite,
+  relayUrls: readonly string[],
+  allowLegacyGroupId = false,
+): string {
+  const shellOrigin = requireHttpOrigin(origin);
+  const params = new URLSearchParams({ m: encodeInviteMetadata(shellOrigin, invite) });
   if (invite.inviteToken) params.set("i", invite.inviteToken);
-  return `${shellOrigin}/chat/${encodeURIComponent(invite.groupId)}?${params}`;
+  // Previously issued links accepted IDs larger than the one-byte Bech32 TLV length.
+  if (allowLegacyGroupId && encoder.encode(invite.groupId).length > 255) {
+    params.set("c", nip19.nprofileEncode({ pubkey: invite.coordinatorPubkey, relays: [...relayUrls] }));
+    return `${shellOrigin}/chat/${encodeURIComponent(invite.groupId)}?${params}`;
+  }
+  const code = encodeGroupRef({
+    gid: invite.groupId,
+    coordinatorPubkey: invite.coordinatorPubkey.toLowerCase(),
+    ...(relayUrls.length > 0 ? { relays: [...relayUrls] } : {}),
+  });
+  return `${shellOrigin}/chat/${code}?${params}`;
+}
+
+/**
+ * One self-contained, Cordn-compatible invite: group, coordinator identity,
+ * relay hints, and optional CAHMLS presentation metadata travel together.
+ * Canonical clients read the path's `cordn1…` reference plus `m.name` and
+ * safely ignore extra metadata.
+ */
+export function createInviteUrl(origin: string, invite: ChatInvite): string {
+  return createGroupReferenceUrl(origin, invite, shareableRelayUrls(invite.relayUrls));
+}
+
+/**
+ * Rebuild a received invitation on the current shell while retaining every
+ * validated WebSocket relay hint. Unlike `createInviteUrl`, this never creates
+ * a portable share payload and is intended only for local navigation.
+ */
+export function createRoomNavigationUrl(origin: string, invite: ChatInvite): string {
+  return createGroupReferenceUrl(origin, invite, normalizeRelayUrls(invite.relayUrls), true);
 }
 
 export function parseInviteUrl(value: string): ChatInvite | null {
-  try {
-    const url = new URL(value.trim(), (globalThis as { location?: { origin?: string } }).location?.origin);
-    const match = url.pathname.match(/^\/chat\/([^/]+)\/?$/);
-    if (!match) return null;
+  const candidate = value.trim();
+  if (!candidate) return null;
+  const rawReferenceEnd = candidate.search(/[?#]/);
+  const rawReference = rawReferenceEnd === -1 ? candidate : candidate.slice(0, rawReferenceEnd);
+  if (isGroupReferenceCandidate(rawReference)) {
+    const rawParams = new URLSearchParams(rawReferenceEnd === -1 ? "" : candidate.slice(rawReferenceEnd + 1));
+    return inviteFromGroupReference(
+      rawReference,
+      rawParams.get("m"),
+      rawParams.get("i")?.trim() || undefined,
+      undefined,
+    );
+  }
 
+  try {
+    const url = new URL(candidate, (globalThis as { location?: { origin?: string } }).location?.origin);
+    if (url.protocol !== "http:" && url.protocol !== "https:") return null;
     const shellOrigin = normalizeHttpOrigin(url.origin);
+    /* v8 ignore next -- URL.origin for a validated HTTP(S) URL is always a normalized HTTP(S) origin. */
     if (!shellOrigin) return null;
+
+    const match = url.pathname.match(/^\/chat\/([^/]+)\/?$/);
+    const pathGroup = match ? decodeURIComponent(match[1]) : "";
+    const pathReference = pathGroup.trim();
+    if (isGroupReferenceCandidate(pathReference)) {
+      return inviteFromGroupReference(
+        pathReference,
+        url.searchParams.get("m"),
+        url.searchParams.get("i")?.trim() || undefined,
+        shellOrigin,
+      );
+    }
+
+    const embeddedCode = url.searchParams.get("g")?.trim();
+    if (embeddedCode && isGroupReferenceCandidate(embeddedCode)) {
+      return inviteFromGroupReference(
+        embeddedCode,
+        url.searchParams.get("m"),
+        url.searchParams.get("i")?.trim() || undefined,
+        shellOrigin,
+      );
+    }
+
+    const fragment = url.hash.slice(1);
+    if (fragment) {
+      const queryAt = fragment.indexOf("?");
+      const code = (queryAt === -1 ? fragment : fragment.slice(0, queryAt)).trim();
+      if (isGroupReferenceCandidate(code)) {
+        const fragmentParams = new URLSearchParams(queryAt === -1 ? "" : fragment.slice(queryAt + 1));
+        return inviteFromGroupReference(
+          code,
+          fragmentParams.get("m") ?? url.searchParams.get("m"),
+          fragmentParams.get("i")?.trim() || url.searchParams.get("i")?.trim() || undefined,
+          shellOrigin,
+        );
+      }
+    }
+
+    if (!match) return null;
 
     const coordinator = decodeCoordinator(url.searchParams.get("c"));
     if (!coordinator) return null;
-    const meta = decodeInviteMetadata(url.searchParams.get("m"));
-    const rawTitle = typeof meta.title === "string" ? meta.title : meta.name;
-    const title = typeof rawTitle === "string" && rawTitle.trim() ? rawTitle.trim() : undefined;
-    const rawCoordinatorOrigin = meta.coordinatorOrigin;
-    const coordinatorOrigin = rawCoordinatorOrigin === undefined
-      ? shellOrigin
-      : typeof rawCoordinatorOrigin === "string"
-        ? normalizeHttpOrigin(rawCoordinatorOrigin)
-        : null;
-    if (!coordinatorOrigin) return null;
-    const host = normalizeRoomHostIdentity(meta.host);
-    const coordinatorKeyMode = normalizeCoordinatorKeyMode(meta.coordinatorKeyMode);
-    const coordinatorName = normalizeCoordinatorName(meta.coordinatorName);
+    const presentation = inviteMetadata(url.searchParams.get("m"), shellOrigin);
+    if (!presentation) return null;
     const inviteToken = url.searchParams.get("i")?.trim() || undefined;
-    const groupId = decodeURIComponent(match[1]).trim();
+    const groupId = pathGroup.trim();
     if (!groupId) return null;
 
     return {
       groupId,
       coordinatorPubkey: coordinator.pubkey,
       relayUrls: coordinator.relayUrls,
-      title,
-      coordinatorOrigin,
-      ...(coordinatorName ? { coordinatorName } : {}),
+      ...presentation,
       ...(inviteToken ? { inviteToken } : {}),
-      ...(host ? { host } : {}),
-      ...(coordinatorKeyMode ? { coordinatorKeyMode } : {}),
     };
   } catch {
     return null;
@@ -250,8 +376,6 @@ export function parseInviteUrl(value: string): ChatInvite | null {
 export function parseInviteMessage(value: string): ChatInvite | null {
   const candidate = value.trim();
   if (!candidate || /\s/.test(candidate)) return null;
-  // parseInviteUrl resolves relative input for the address bar, but chat text
-  // such as "chat/hello" must not turn into a join card for the default host.
-  if (!/^https?:\/\//i.test(candidate)) return null;
+  if (!/^https?:\/\//i.test(candidate) && !isGroupReferenceCandidate(candidate)) return null;
   return parseInviteUrl(candidate);
 }

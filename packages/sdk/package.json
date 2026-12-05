@@ -69,6 +69,7 @@
   "dependencies": {
     "@contextvm/mcp-sdk": "1.30.0",
     "@contextvm/sdk": "0.13.10",
+    "@cordn/core": "0.8.0",
     "@noble/ciphers": "2.2.0",
     "@sqlite.org/sqlite-wasm": "3.53.0-build1",
     "nostr-tools": "2.23.5",
@@ -76,6 +77,7 @@
     "zod": "4.4.3"
   },
   "devDependencies": {
+    "@scure/base": "2.2.0",
     "@types/node": "25.6.2",
     "@types/ws": "8.18.1",
     "@vitest/coverage-v8": "4.1.9",

@@ -1,4 +1,6 @@
 import { randomBytes } from "node:crypto";
+import { encodeGroupRef } from "@cordn/core";
+import { parseInviteUrl } from "@cahmls/sdk/client";
 import { describe, expect, test } from "vitest";
 import {
   initialWorkspaceIntent,
@@ -41,5 +43,20 @@ describe("single-shell workspace routing", () => {
 
   test("does not adopt unrelated paths as room intent", () => {
     expect(workspaceIntentFromHref("https://local.example/settings", "https://local.example")).toBeNull();
+    expect(workspaceIntentFromHref("ftp://remote.example/chat/room", "https://local.example")).toBeNull();
+  });
+
+  test.each(["fragment", "query"])("opens a Cordn %s wrapper in the current shell", (form) => {
+    const ref = { gid: " room/α ", coordinatorPubkey: "ab".repeat(32), relays: ["ws://relay.example"] };
+    const code = encodeGroupRef(ref);
+    const target = new URL("https://external.example/join");
+    if (form === "fragment") target.hash = code;
+    else target.searchParams.set("g", code);
+    const intent = initialWorkspaceIntent(target.href, null, "https://local.example");
+    expect(new URL(intent!).origin).toBe("https://local.example");
+    expect(parseInviteUrl(intent!)).toMatchObject({
+      groupId: ref.gid, relayUrls: ref.relays, coordinatorPubkey: ref.coordinatorPubkey,
+      coordinatorOrigin: target.origin,
+    });
   });
 });
