@@ -595,6 +595,30 @@ describe("snapshots", () => {
     expect(appendMessage(restored, "group-a", Uint8Array.of(3)).cursor).toBe(3);
   });
 
+  test("preserves deletion-safe keyset sequences across current and legacy snapshots", () => {
+    const original = new InMemoryCoordinatorStorage();
+    const first = original.publishKeyPackage(keyPackageRecord("kp-first"));
+    original.publishKeyPackage(keyPackageRecord("kp-removed"));
+    original.removeKeyPackage("kp-removed");
+    const third = original.publishKeyPackage(keyPackageRecord("kp-third"));
+
+    expect(first.sequence).toBeLessThan(third.sequence!);
+    const currentSnapshot = throughJson(original.toSnapshot());
+    const restored = new InMemoryCoordinatorStorage(currentSnapshot);
+    expect([...restored.iterateAllKeyPackages()].map((record) => [record.keyPackageRef, record.sequence]))
+      .toEqual([["kp-first", first.sequence], ["kp-third", third.sequence]]);
+
+    const legacySnapshot = throughJson(currentSnapshot) as typeof currentSnapshot;
+    delete (legacySnapshot as { nextSequence?: number }).nextSequence;
+    for (const record of legacySnapshot.keyPackages) delete (record as { sequence?: number }).sequence;
+    const migrated = new InMemoryCoordinatorStorage(legacySnapshot);
+    const migratedRecords = [...migrated.iterateAllKeyPackages()];
+    const later = migrated.publishKeyPackage(keyPackageRecord("kp-later"));
+
+    expect(migratedRecords.map((record) => record.sequence)).toEqual([1, 2]);
+    expect(later.sequence).toBe(3);
+  });
+
   test("restores an empty opaque message instead of bricking the whole snapshot", () => {
     const original = new InMemoryCoordinatorStorage();
     appendMessage(original, "group-a", new Uint8Array());
