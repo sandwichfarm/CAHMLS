@@ -619,6 +619,52 @@ describe("snapshots", () => {
     expect(later.sequence).toBe(3);
   });
 
+  test("keeps welcome and join-request sequences read-only and durable", () => {
+    const original = new InMemoryCoordinatorStorage();
+    const removedWelcome = original.storeWelcome(welcomeRecord("kp-removed", 1));
+    const keptWelcome = original.storeWelcome(welcomeRecord("kp-kept", 2));
+    const removedJoin = original.storeJoinRequest(joinRequest(ALICE, 3));
+    const keptJoin = original.storeJoinRequest(joinRequest(BOB, 4));
+
+    expect([...original.iteratePendingWelcomes(ALICE)]).toEqual([
+      expect.objectContaining({ keyPackageReference: "kp-removed", readAt: null }),
+      expect.objectContaining({ keyPackageReference: "kp-kept", readAt: null }),
+    ]);
+    expect([...original.iteratePendingJoinRequests("group-a")]).toEqual([
+      expect.objectContaining({ requesterStablePubkey: ALICE, readAt: null }),
+      expect.objectContaining({ requesterStablePubkey: BOB, readAt: null }),
+    ]);
+
+    original.consumePendingWelcomes(ALICE, [{
+      keyPackageReference: removedWelcome.keyPackageReference,
+      createdAt: removedWelcome.createdAt,
+    }]);
+    original.consumePendingJoinRequests("group-a", [{
+      requesterStablePubkey: removedJoin.requesterStablePubkey,
+      createdAt: removedJoin.createdAt,
+    }]);
+
+    const currentSnapshot = throughJson(original.toSnapshot());
+    const restored = new InMemoryCoordinatorStorage(currentSnapshot);
+    expect([...restored.iteratePendingWelcomes(ALICE)].map((record) => record.sequence))
+      .toEqual([keptWelcome.sequence]);
+    expect([...restored.iteratePendingJoinRequests("group-a")].map((record) => record.sequence))
+      .toEqual([keptJoin.sequence]);
+    expect(restored.publishKeyPackage(keyPackageRecord("kp-current")).sequence).toBe(5);
+
+    const legacySnapshot = throughJson(currentSnapshot) as typeof currentSnapshot;
+    delete (legacySnapshot as { nextSequence?: number }).nextSequence;
+    for (const record of legacySnapshot.welcomes) delete (record as { sequence?: number }).sequence;
+    for (const record of legacySnapshot.joinRequests) delete record.sequence;
+    const migrated = new InMemoryCoordinatorStorage(legacySnapshot);
+
+    expect([...migrated.iteratePendingWelcomes(ALICE)].map((record) => record.sequence))
+      .toEqual([1]);
+    expect([...migrated.iteratePendingJoinRequests("group-a")].map((record) => record.sequence))
+      .toEqual([2]);
+    expect(migrated.publishKeyPackage(keyPackageRecord("kp-legacy")).sequence).toBe(3);
+  });
+
   test("restores an empty opaque message instead of bricking the whole snapshot", () => {
     const original = new InMemoryCoordinatorStorage();
     appendMessage(original, "group-a", new Uint8Array());

@@ -8,6 +8,8 @@ export interface PublishedKeyPackageRecord {
   isLastResort: boolean;
   publishedAt: number;
   publicationEvent: NostrEvent;
+  /** Monotonic storage sequence used only for bounded coordinator reads. */
+  sequence?: number;
 }
 
 export interface WelcomeQueueRecord {
@@ -18,6 +20,8 @@ export interface WelcomeQueueRecord {
   readAt: number | null;
   /** Cursor of the Commit already incorporated by the Welcome. */
   joinAfterCursor?: number;
+  /** Monotonic storage sequence used only for bounded coordinator reads. */
+  sequence?: number;
 }
 
 export interface ConsumedWelcomeRef {
@@ -41,6 +45,8 @@ export interface JoinRequestRecord {
   inviteToken?: string;
   createdAt: number;
   readAt: number | null;
+  /** Monotonic storage sequence used only for bounded coordinator reads. */
+  sequence?: number;
 }
 
 export interface GroupRoutingRecord {

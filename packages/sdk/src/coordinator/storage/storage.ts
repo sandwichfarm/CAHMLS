@@ -59,6 +59,13 @@ export interface CoordinatorStorage {
   ): PublishedKeyPackageRecord;
   listKeyPackagesForIdentity(stablePubkey: string): PublishedKeyPackageRecord[];
   listAllKeyPackages(): PublishedKeyPackageRecord[];
+  /** Lazily iterate a finite, exclusive sequence range without mutating records. */
+  iterateAllKeyPackages(
+    afterSequence?: number,
+    beforeSequence?: number,
+  ): Iterable<PublishedKeyPackageRecord>;
+  /** Largest sequence allocated at the time a key-package snapshot begins. */
+  getLastKeyPackageSequence(): number;
   getKeyPackage(keyPackageRef: string): PublishedKeyPackageRecord | null;
   removeKeyPackage(keyPackageRef: string): PublishedKeyPackageRecord | null;
   consumeKeyPackage(identifier: string): PublishedKeyPackageRecord | null;
@@ -77,6 +84,19 @@ export interface CoordinatorStorage {
     now: number,
     consumed?: ConsumedWelcomeRef[],
   ): WelcomeQueueRecord[];
+  /** Remove acknowledged welcomes without reading or mutating unrelated records. */
+  consumePendingWelcomes(
+    targetStablePubkey: string,
+    consumed: ConsumedWelcomeRef[],
+  ): void;
+  /** Lazily iterate a target's finite, exclusive sequence range without marking it read. */
+  iteratePendingWelcomes(
+    targetStablePubkey: string,
+    afterSequence?: number,
+    beforeSequence?: number,
+  ): Iterable<WelcomeQueueRecord>;
+  /** Largest sequence allocated at the time a welcome snapshot begins. */
+  getLastWelcomeSequence(targetStablePubkey: string): number;
   /**
    * Delete expired welcomes.
    *
@@ -104,6 +124,19 @@ export interface CoordinatorStorage {
     now: number,
     consumed?: ConsumedJoinRequestRef[],
   ): JoinRequestRecord[];
+  /** Remove acknowledged join requests without reading or mutating unrelated records. */
+  consumePendingJoinRequests(
+    groupId: string,
+    consumed: ConsumedJoinRequestRef[],
+  ): void;
+  /** Lazily iterate a group's finite, exclusive sequence range without marking it read. */
+  iteratePendingJoinRequests(
+    groupId: string,
+    afterSequence?: number,
+    beforeSequence?: number,
+  ): Iterable<JoinRequestRecord>;
+  /** Largest sequence allocated at the time a join-request snapshot begins. */
+  getLastJoinRequestSequence(groupId: string): number;
   /**
    * Fetch all pending join requests for multiple groups and mark unread
    * requests as read at the given timestamp.
