@@ -85,14 +85,17 @@ describe("normalizeRoomHostIdentity", () => {
 });
 
 describe("createInviteUrl", () => {
-  test("builds the canonical Cordn shape", () => {
+  test("builds the canonical Cordn group-reference shape", () => {
     const url = new URL(createInviteUrl(ORIGIN, baseInvite));
 
     expect(url.origin).toBe(ORIGIN);
-    expect(url.pathname).toBe("/chat/group");
-    expect([...url.searchParams.keys()]).toEqual(["c", "m"]);
-    const decoded = nip19.decode(url.searchParams.get("c")!);
-    expect(decoded).toEqual({ type: "nprofile", data: { pubkey: COORDINATOR, relays: ["wss://relay.example"] } });
+    expect(url.pathname).toMatch(/^\/chat\/cordn1/);
+    expect([...url.searchParams.keys()]).toEqual(["m"]);
+    expect(parseInviteUrl(url.toString())).toMatchObject({
+      groupId: "group",
+      coordinatorPubkey: COORDINATOR,
+      relayUrls: ["wss://relay.example"],
+    });
   });
 
   test("uses only the origin of the shell URL", () => {
@@ -113,8 +116,7 @@ describe("createInviteUrl", () => {
       ...baseInvite,
       relayUrls: ["ws://localhost:4870", "wss://localhost:1", "ws://relay.plain", "wss://relay.example"],
     }));
-    const decoded = nip19.decode(url.searchParams.get("c")!);
-    expect(decoded).toMatchObject({ data: { relays: ["wss://relay.example"] } });
+    expect(parseInviteUrl(url.toString())?.relayUrls).toEqual(["wss://relay.example"]);
   });
 
   test("falls back to a default room name, and trims a provided one", () => {
@@ -164,6 +166,19 @@ describe("createInviteUrl", () => {
 
   test("accepts the ephemeral key mode", () => {
     expect(parseInviteUrl(createInviteUrl(ORIGIN, { ...baseInvite, coordinatorKeyMode: "ephemeral" }))?.coordinatorKeyMode).toBe("ephemeral");
+  });
+});
+
+describe("canonical Cordn group references", () => {
+  const GOLDEN_FULL =
+    "cordn1qgthwumn8ghj7un9d3shjtn90psk6urvv5hxxmmdqgv8wumn8ghj7cnpvd4h2upwv4uxzmtsd3jjucm0d5qjqqfrg4ncn27dauqjx3t83x4ummcpydzk0zdtehhszg69v7y6hn00qqjr2dfsv5urgvps94jnywtz956rzep594snwvfk956rgdpsxqcrqv7vzv4";
+
+  test("decodes an exact upstream golden vector in the canonical route", () => {
+    expect(parseInviteUrl(`${ORIGIN}/chat/${GOLDEN_FULL}`)).toMatchObject({
+      groupId: "550e8400-e29b-41d4-a716-446655440000",
+      coordinatorPubkey: "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+      relayUrls: ["wss://relay.example.com", "wss://backup.example.com"],
+    });
   });
 });
 
