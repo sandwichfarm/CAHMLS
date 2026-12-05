@@ -51,6 +51,9 @@ importers:
         specifier: 4.4.3
         version: 4.4.3
     devDependencies:
+      '@cordn/core':
+        specifier: 0.8.0
+        version: 0.8.0
       '@eslint/js':
         specifier: 10.0.1
         version: 10.0.1(eslint@10.5.0(jiti@2.7.0))
@@ -129,6 +132,9 @@ importers:
       '@contextvm/sdk':
         specifier: 0.13.10
         version: 0.13.10(typescript@5.9.3)
+      '@cordn/core':
+        specifier: 0.8.0
+        version: 0.8.0
       '@noble/ciphers':
         specifier: 2.2.0
         version: 2.2.0
@@ -297,6 +303,10 @@ packages:
   '@contextvm/sdk@0.13.10':
     resolution: {integrity: sha512-2g0WrkqZxaI47PkwwD0tgMGYZ4tuU9pVmdF85FZykImCGn11pXrsfRACGnfXQPCbwFEF1sP/CAOkGpoeGqt4EQ==}
     engines: {bun: '>=1.2.0'}
+
+  '@cordn/core@0.8.0':
+    resolution: {integrity: sha512-C5ohXfUzAMbtpXocdZBWHW8v8+5aebXhPc9H4ll9ftWvFMqaBj138Sae0F3KBRaYF2MWlBlFBc6UrS7JXmGUYA==}
+    engines: {node: '>=20.12'}
 
   '@csstools/color-helpers@6.0.2':
     resolution: {integrity: sha512-LMGQLS9EuADloEFkcTBR3BwV/CGHV7zyDxVRtVDTwdI2Ca4it0CCVTT9wCkxSgokjE5Ho41hEPgb8OEUwoXr6Q==}
@@ -2244,6 +2254,30 @@ packages:
     peerDependencies:
       typescript: '>=4.8.4'
 
+  ts-mls@2.0.0-rc.12:
+    resolution: {integrity: sha512-VAjd6uvRuydk529B/On9GgIinrUiDGGENkf7k8nDCaYZzAN7aOmJIQs9IsG8A2q7o+Ldp1bm0Ds2hhlgeqL7cg==}
+    peerDependencies:
+      '@hpke/chacha20poly1305': 1.8.0
+      '@hpke/dhkem-x448': 1.8.0
+      '@hpke/hybridkem-x-wing': 0.7.0
+      '@hpke/ml-kem': 0.3.0
+      '@noble/ciphers': 2.2.0
+      '@noble/curves': 2.2.0
+      '@noble/post-quantum': 0.6.1
+    peerDependenciesMeta:
+      '@hpke/chacha20poly1305':
+        optional: true
+      '@hpke/dhkem-x448':
+        optional: true
+      '@hpke/hybridkem-x-wing':
+        optional: true
+      '@hpke/ml-kem':
+        optional: true
+      '@noble/curves':
+        optional: true
+      '@noble/post-quantum':
+        optional: true
+
   ts-mls@2.0.0-rc.13:
     resolution: {integrity: sha512-+AOqU3CsVWByAqsTOybP0ZPZrThBIjTh3BSxEvEVPWc+G3hwH8zbDDs7mr1DhhjPNk+oEbmy6pe5gVZ3Ehnrsg==}
     peerDependencies:
@@ -2572,6 +2606,9 @@ packages:
   zod@4.4.3:
     resolution: {integrity: sha512-ytENFjIJFl2UwYglde2jchW2Hwm4GJFLDiSXWdTrJQBIN9Fcyp7n4DhxJEiWNAJMV1/BqWfW/kkg71UDcHJyTQ==}
 
+  zod@4.6.7:
+    resolution: {integrity: sha512-g8W2D2kU6a8untc053fX1uVBKzM7yqAxW/3zwk83+6RyF2+SKOuV+c0wBDhUwzV1PaGapmZH+rmcUzPf+3CGwg==}
+
   zwitch@2.0.4:
     resolution: {integrity: sha512-bXE4cR/kVZhKZX/RjPEflHaKVhUVl85noU3v6b8apfQEc1x4A+zBxjZ4lN8LqGd6WZ3dl98pY4o717VFmoPp+A==}
 
@@ -2757,6 +2794,21 @@ snapshots:
       - supports-color
       - typescript
       - utf-8-validate
+
+  '@cordn/core@0.8.0':
+    dependencies:
+      '@noble/ciphers': 2.2.0
+      '@noble/hashes': 2.2.0
+      '@scure/base': 2.2.0
+      ts-mls: 2.0.0-rc.12(@noble/ciphers@2.2.0)
+      zod: 4.6.7
+    transitivePeerDependencies:
+      - '@hpke/chacha20poly1305'
+      - '@hpke/dhkem-x448'
+      - '@hpke/hybridkem-x-wing'
+      - '@hpke/ml-kem'
+      - '@noble/curves'
+      - '@noble/post-quantum'
 
   '@csstools/color-helpers@6.0.2': {}
 
@@ -4634,6 +4686,11 @@ snapshots:
     dependencies:
       typescript: 5.9.3
 
+  ts-mls@2.0.0-rc.12(@noble/ciphers@2.2.0):
+    dependencies:
+      '@hpke/core': 1.9.0
+      '@noble/ciphers': 2.2.0
+
   ts-mls@2.0.0-rc.13(@noble/ciphers@2.2.0):
     dependencies:
       '@hpke/core': 1.9.0
@@ -4885,5 +4942,7 @@ snapshots:
       zod: 4.4.3
 
   zod@4.4.3: {}
+
+  zod@4.6.7: {}
 
   zwitch@2.0.4: {}
