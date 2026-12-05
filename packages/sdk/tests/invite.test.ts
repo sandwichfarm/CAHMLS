@@ -1,4 +1,5 @@
 import { nip19 } from "nostr-tools";
+import { bech32 } from "@scure/base";
 import { afterEach, describe, expect, test, vi } from "vitest";
 
 import {
@@ -30,6 +31,27 @@ function encodeMeta(value: unknown): string {
 
 function urlWith(params: Record<string, string>, path = "/chat/group"): string {
   return `${ORIGIN}${path}?${new URLSearchParams(params)}`;
+}
+
+const utf8 = new TextEncoder();
+
+function tlv(type: number, value: Uint8Array): Uint8Array {
+  const entry = new Uint8Array(value.length + 2);
+  entry[0] = type;
+  entry[1] = value.length;
+  entry.set(value, 2);
+  return entry;
+}
+
+function encodeReference(parts: Uint8Array[]): string {
+  const length = parts.reduce((total, part) => total + part.length, 0);
+  const data = new Uint8Array(length);
+  let offset = 0;
+  for (const part of parts) {
+    data.set(part, offset);
+    offset += part.length;
+  }
+  return bech32.encode("cordn", bech32.toWords(data), 5_000);
 }
 
 afterEach(() => {
@@ -171,6 +193,8 @@ describe("createInviteUrl", () => {
 });
 
 describe("canonical Cordn group references", () => {
+  const GOLDEN_GID_ONLY =
+    "cordn1qqjr2dfsv5urgvps94jnywtz956rzep594snwvfk956rgd3kx56ngdpsxqcrqy4yh7d";
   const GOLDEN_FULL =
     "cordn1qgthwumn8ghj7un9d3shjtn90psk6urvv5hxxmmdqgv8wumn8ghj7cnpvd4h2upwv4uxzmtsd3jjucm0d5qjqqfrg4ncn27dauqjx3t83x4ummcpydzk0zdtehhszg69v7y6hn00qqjr2dfsv5urgvps94jnywtz956rzep594snwvfk956rgd3kx56ngdpsxqcrqv7vzv4";
 
@@ -192,6 +216,21 @@ describe("canonical Cordn group references", () => {
     });
   });
 
+  test("accepts a bare group-only reference without browser globals", () => {
+    vi.stubGlobal("location", undefined);
+    expect(parseInviteUrl(GOLDEN_GID_ONLY)).toEqual({
+      groupId: "550e8400-e29b-41d4-a716-446655440000",
+      coordinatorPubkey: CORDN_DEFAULT_COORDINATOR_PUBKEY,
+      relayUrls: [],
+      title: undefined,
+    });
+  });
+
+  test("encodes a reference without relay hints when none are shareable", () => {
+    const url = new URL(createInviteUrl(ORIGIN, { ...baseInvite, relayUrls: ["ws://localhost:4870"] }));
+    expect(parseInviteUrl(url.toString())?.relayUrls).toEqual([]);
+  });
+
   test("accepts group references from an HTTPS fragment and g query wrapper", () => {
     const url = new URL(createInviteUrl(ORIGIN, baseInvite));
     const code = url.pathname.split("/").at(-1)!;
@@ -209,6 +248,25 @@ describe("canonical Cordn group references", () => {
     });
   });
 
+  test("does not accept a group reference from an insecure wrapper", () => {
+    const url = new URL(createInviteUrl(ORIGIN, baseInvite));
+    const code = url.pathname.split("/").at(-1)!;
+    expect(parseInviteUrl(`http://wrapper.example/?g=${code}`)).toBeNull();
+    expect(parseInviteUrl(`http://wrapper.example/#${code}`)).toBeNull();
+  });
+
+  test("accepts a fragment reference without query metadata", () => {
+    expect(parseInviteUrl(`https://wrapper.example/#${GOLDEN_GID_ONLY}`)).toMatchObject({
+      groupId: "550e8400-e29b-41d4-a716-446655440000",
+      coordinatorPubkey: CORDN_DEFAULT_COORDINATOR_PUBKEY,
+      coordinatorOrigin: "https://wrapper.example",
+    });
+  });
+
+  test("does not mistake an unrelated fragment for a group reference", () => {
+    expect(parseInviteUrl("https://wrapper.example/#section")).toBeNull();
+  });
+
   test("uses the canonical route over unrelated wrapper coordinates", () => {
     const url = new URL(createInviteUrl(ORIGIN, baseInvite));
     const code = url.pathname.split("/").at(-1)!;
@@ -219,6 +277,7 @@ describe("canonical Cordn group references", () => {
   });
 
   test.each([
+    "",
     "cordn1garbage",
     `${ORIGIN}/chat/cordn1garbage`,
     `${ORIGIN}/chat/%20cordn1garbage%20`,
@@ -226,6 +285,14 @@ describe("canonical Cordn group references", () => {
     `${ORIGIN}/#cordn1garbage`,
   ])("fails closed for malformed group references (%s)", (value) => {
     expect(parseInviteUrl(value)).toBeNull();
+  });
+
+  test.each([
+    ["duplicate group identifiers", encodeReference([tlv(0, utf8.encode("one")), tlv(0, utf8.encode("two"))])],
+    ["missing group identifier", encodeReference([tlv(1, new Uint8Array(32))])],
+    ["relay without a coordinator", encodeReference([tlv(2, utf8.encode("wss://relay.example")), tlv(0, utf8.encode("group"))])],
+  ])("fails closed for invalid upstream TLV structure: %s", (_label, code) => {
+    expect(parseInviteUrl(`${ORIGIN}/chat/${code}`)).toBeNull();
   });
 
   test("keeps valid incoming ws relay hints for same-shell navigation", () => {

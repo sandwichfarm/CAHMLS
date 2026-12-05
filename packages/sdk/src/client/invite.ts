@@ -212,7 +212,7 @@ function inviteMetadata(
   const coordinatorKeyMode = normalizeCoordinatorKeyMode(meta.coordinatorKeyMode);
   const coordinatorName = normalizeCoordinatorName(meta.coordinatorName);
   return {
-    ...(title ? { title } : {}),
+    title,
     ...(coordinatorOrigin ? { coordinatorOrigin } : {}),
     ...(coordinatorName ? { coordinatorName } : {}),
     ...(host ? { host } : {}),
@@ -304,6 +304,7 @@ export function parseInviteUrl(value: string): ChatInvite | null {
     const url = new URL(candidate, (globalThis as { location?: { origin?: string } }).location?.origin);
     if (url.protocol !== "http:" && url.protocol !== "https:") return null;
     const shellOrigin = normalizeHttpOrigin(url.origin);
+    /* v8 ignore next -- URL.origin for a validated HTTP(S) URL is always a normalized HTTP(S) origin. */
     if (!shellOrigin) return null;
 
     const match = url.pathname.match(/^\/chat\/([^/]+)\/?$/);
@@ -318,8 +319,9 @@ export function parseInviteUrl(value: string): ChatInvite | null {
       );
     }
 
+    const isHttpsWrapper = url.protocol === "https:";
     const embeddedCode = url.searchParams.get("g")?.trim();
-    if (embeddedCode && isGroupReferenceCandidate(embeddedCode)) {
+    if (isHttpsWrapper && embeddedCode && isGroupReferenceCandidate(embeddedCode)) {
       return inviteFromGroupReference(
         embeddedCode,
         url.searchParams.get("m"),
@@ -329,7 +331,7 @@ export function parseInviteUrl(value: string): ChatInvite | null {
     }
 
     const fragment = url.hash.slice(1);
-    if (fragment) {
+    if (isHttpsWrapper && fragment) {
       const queryAt = fragment.indexOf("?");
       const code = (queryAt === -1 ? fragment : fragment.slice(0, queryAt)).trim();
       if (isGroupReferenceCandidate(code)) {
