@@ -319,9 +319,8 @@ export function parseInviteUrl(value: string): ChatInvite | null {
       );
     }
 
-    const isHttpsWrapper = url.protocol === "https:";
     const embeddedCode = url.searchParams.get("g")?.trim();
-    if (isHttpsWrapper && embeddedCode && isGroupReferenceCandidate(embeddedCode)) {
+    if (embeddedCode && isGroupReferenceCandidate(embeddedCode)) {
       return inviteFromGroupReference(
         embeddedCode,
         url.searchParams.get("m"),
@@ -331,7 +330,7 @@ export function parseInviteUrl(value: string): ChatInvite | null {
     }
 
     const fragment = url.hash.slice(1);
-    if (isHttpsWrapper && fragment) {
+    if (fragment) {
       const queryAt = fragment.indexOf("?");
       const code = (queryAt === -1 ? fragment : fragment.slice(0, queryAt)).trim();
       if (isGroupReferenceCandidate(code)) {

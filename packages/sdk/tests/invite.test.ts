@@ -248,11 +248,11 @@ describe("canonical Cordn group references", () => {
     });
   });
 
-  test("does not accept a group reference from an insecure wrapper", () => {
+  test("accepts a group reference from a local HTTP wrapper", () => {
     const url = new URL(createInviteUrl(ORIGIN, baseInvite));
     const code = url.pathname.split("/").at(-1)!;
-    expect(parseInviteUrl(`http://wrapper.example/?g=${code}`)).toBeNull();
-    expect(parseInviteUrl(`http://wrapper.example/#${code}`)).toBeNull();
+    expect(parseInviteUrl(`http://localhost:5173/?g=${code}`)).toMatchObject({ groupId: "group" });
+    expect(parseInviteUrl(`http://localhost:5173/#${code}`)).toMatchObject({ groupId: "group" });
   });
 
   test("accepts a fragment reference without query metadata", () => {
