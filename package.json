@@ -25,7 +25,6 @@
     "docs:preview": "pnpm --filter @cahmls/docs preview"
   },
   "dependencies": {
-    "@cahmls/sdk": "workspace:*",
     "@contextvm/mcp-sdk": "1.30.0",
     "@contextvm/sdk": "0.13.10",
     "@noble/ciphers": "2.2.0",
@@ -38,7 +37,8 @@
     "rxjs": "7.8.2",
     "svelte": "5.56.3",
     "ts-mls": "2.0.0-rc.13",
-    "zod": "4.4.3"
+    "zod": "4.4.3",
+    "@cahmls/sdk": "workspace:*"
   },
   "devDependencies": {
     "@cordn/core": "0.8.0",
